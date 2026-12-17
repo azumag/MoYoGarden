@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import {
   ARRIVAL_REGISTRATION_RETRY_ALARM_INTERVAL_MS,
   ARRIVAL_REGISTRATION_RETRY_TIMEOUT_MS,
+} from "../dist-ts/src/arrival-registration-retry-policy.js";
+import {
   arrivalRegistrationRetryAlarmTarget,
   withArrivalRegistrationDeadline,
 } from "../dist-ts/src/arrival-registration-reliability-entry.js";
@@ -45,4 +47,19 @@ test("arrival registration retry deadline is transparent for a timely response",
     return "ok";
   }, ARRIVAL_REGISTRATION_RETRY_TIMEOUT_MS);
   assert.equal(result, "ok");
+});
+
+test("worker entry module only exports functions or the default handler (workerd startup constraint)", async () => {
+  // workerd はエントリモジュールの named export を "function or ExportedHandler" として
+  // 検証する。数値などの定数を named export するとローカル dev が起動時に失敗する
+  // （#46 の残件調査で確認）。entry の export 面を固定し再発を防ぐ。
+  const entryModule = await import("../dist-ts/src/arrival-registration-reliability-entry.js");
+  for (const [name, value] of Object.entries(entryModule)) {
+    if (name === "default") continue;
+    assert.equal(
+      typeof value,
+      "function",
+      `entry export ${name} must be a function or ExportedHandler-compatible class`,
+    );
+  }
 });
