@@ -1,3 +1,7 @@
+import {
+  ARRIVAL_REGISTRATION_RETRY_ALARM_INTERVAL_MS,
+  ARRIVAL_REGISTRATION_RETRY_TIMEOUT_MS,
+} from "./arrival-registration-retry-policy.js";
 import { cloudflareHostObjectMember } from "./cloudflare-host-object.js";
 import baseWorker, {
   RegionDurableObject as RegionWindowReliabilityRegionDurableObject,
@@ -16,8 +20,11 @@ interface ArrivalRegistrationReliabilityEnv {
 }
 
 const INTERNAL_CLAIM_REGISTER_PATH = "/api/internal/autonomy/claim/register";
-export const ARRIVAL_REGISTRATION_RETRY_ALARM_INTERVAL_MS = 60 * 1_000;
-export const ARRIVAL_REGISTRATION_RETRY_TIMEOUT_MS = 5_000;
+
+// 注: workerd はエントリモジュールの named export を「function or ExportedHandler」
+// として検証するため、数値定数をここから export してはいけない
+// （ローカル dev が起動時に失敗する。本番の workerd は受理する版差がある）。
+// 定数は arrival-registration-retry-policy.ts を参照。
 
 export function arrivalRegistrationRetryAlarmTarget(
   currentAlarmAtMs: number | null,
