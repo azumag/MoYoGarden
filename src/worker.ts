@@ -94,6 +94,7 @@ interface PopulationSeriesSample {
   pregnant: number;
   birthsCumulative: number;
   deathsCumulative: number;
+  deathsCumulativeByCause: Record<string, number>;
 }
 
 interface StoredPopulationSeries {
@@ -102,6 +103,7 @@ interface StoredPopulationSeries {
   maxSamples: number;
   birthsCumulative: number;
   deathsCumulative: number;
+  deathsCumulativeByCause: Record<string, number>;
   samples: PopulationSeriesSample[];
 }
 
@@ -112,6 +114,7 @@ function emptyPopulationSeries(): StoredPopulationSeries {
     maxSamples: POPULATION_SERIES_MAX_SAMPLES,
     birthsCumulative: 0,
     deathsCumulative: 0,
+    deathsCumulativeByCause: {},
     samples: [],
   };
 }
@@ -121,6 +124,7 @@ function populationSampleFromState(
   timestampMs: number,
   birthsCumulative: number,
   deathsCumulative: number,
+  deathsCumulativeByCause: Record<string, number>,
 ): PopulationSeriesSample {
   let infant = 0;
   let juvenile = 0;
@@ -146,6 +150,7 @@ function populationSampleFromState(
     pregnant,
     birthsCumulative,
     deathsCumulative,
+    deathsCumulativeByCause: { ...deathsCumulativeByCause },
   };
 }
 
@@ -572,6 +577,16 @@ export class RegionDurableObject {
       Number.isFinite(stored.birthsCumulative) &&
       Number.isFinite(stored.deathsCumulative)
     ) {
+      // Series persisted before the cause breakdown existed carry no counter
+      // object; normalize them in place instead of resetting the stored history.
+      if (typeof stored.deathsCumulativeByCause !== "object" || stored.deathsCumulativeByCause === null) {
+        stored.deathsCumulativeByCause = {};
+      }
+      for (const sample of stored.samples) {
+        if (typeof sample.deathsCumulativeByCause !== "object" || sample.deathsCumulativeByCause === null) {
+          sample.deathsCumulativeByCause = {};
+        }
+      }
       this.populationSeriesCache = stored;
       return stored;
     }
@@ -584,11 +599,15 @@ export class RegionDurableObject {
     timestampMs: number,
     birthsDelta = 0,
     deathsDelta = 0,
+    deathCauseDeltas: Record<string, number> = {},
   ): Promise<void> {
     if (!this.assigned) return;
     const series = await this.loadPopulationSeries();
     series.birthsCumulative += Math.max(0, birthsDelta);
     series.deathsCumulative += Math.max(0, deathsDelta);
+    for (const [cause, delta] of Object.entries(deathCauseDeltas)) {
+      series.deathsCumulativeByCause[cause] = (series.deathsCumulativeByCause[cause] ?? 0) + Math.max(0, delta);
+    }
     series.sampleEveryTicks = POPULATION_SERIES_SAMPLE_EVERY_TICKS;
     series.maxSamples = POPULATION_SERIES_MAX_SAMPLES;
     const isSampleBoundary = state.tick % POPULATION_SERIES_SAMPLE_EVERY_TICKS === 0;
@@ -599,6 +618,7 @@ export class RegionDurableObject {
         timestampMs,
         series.birthsCumulative,
         series.deathsCumulative,
+        series.deathsCumulativeByCause,
       );
       const last = series.samples[series.samples.length - 1];
       if (last?.tick !== sample.tick) {
@@ -859,9 +879,9 @@ export class RegionDurableObject {
               ? Number((body as { count?: unknown }).count)
               : 1;
           const count = Number.isInteger(rawCount) ? Math.max(1, Math.min(100, rawCount)) : 1;
-          const { state, births, deaths } = this.runtime.tickMany(count);
+          const { state, births, deaths, deathCauses } = this.runtime.tickMany(count);
           this.lastSimulatedAt = Date.now();
-          await this.recordPopulationSample(state, Date.now(), births, deaths);
+          await this.recordPopulationSample(state, Date.now(), births, deaths, deathCauses);
           await this.persist();
           this.broadcastSnapshot();
           return json({ tick: state.tick, count, state });
@@ -910,9 +930,9 @@ export class RegionDurableObject {
     const nextSimulatedAt = this.lastSimulatedAt < now
       ? Math.min(now, this.lastSimulatedAt + this.tickMs)
       : now;
-    const { state, births, deaths } = this.runtime.tick();
+    const { state, births, deaths, deathCauses } = this.runtime.tick();
     this.lastSimulatedAt = nextSimulatedAt;
-    await this.recordPopulationSample(state, now, births, deaths);
+    await this.recordPopulationSample(state, now, births, deaths, deathCauses);
     await this.persist();
     this.broadcastSnapshot();
     if (!this.isAlarmRescheduleDeferred()) await this.scheduleNextTick();

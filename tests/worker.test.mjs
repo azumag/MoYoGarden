@@ -270,6 +270,39 @@ test("population timeseries samples at 60-tick boundaries and clamps API limit (
   assert.ok(clampedLow.samples.length <= 1);
 });
 
+test("population timeseries exposes deathsCumulativeByCause at top level and in samples", async () => {
+  const ctx = new MemoryState();
+  const object = new RegionDurableObject(ctx, env);
+  await ctx.ready;
+  await object.fetch(request("/api/world/snapshot"));
+  const admin = { "content-type": "application/json", authorization: "Bearer admin-secret" };
+  await (await object.fetch(request("/api/admin/tick", { method: "POST", headers: admin, body: '{"count":60}' }))).json();
+  const series = await (await object.fetch(request("/api/population/timeseries"))).json();
+  assert.equal(typeof series.deathsCumulativeByCause, "object");
+  assert.notEqual(series.deathsCumulativeByCause, null);
+  assert.equal(typeof series.samples[0].deathsCumulativeByCause, "object");
+  // sample-level counter is a snapshot copy, not a live reference
+  assert.notEqual(series.samples[0].deathsCumulativeByCause, series.deathsCumulativeByCause);
+});
+
+test("population timeseries normalizes series persisted before cause counters existed", async () => {
+  const ctx = new MemoryState();
+  await ctx.storage.put("population_series", {
+    version: 1, sampleEveryTicks: 60, maxSamples: 1440, birthsCumulative: 3, deathsCumulative: 2,
+    samples: [
+      { tick: 60, timestampMs: 1, living: 5, infant: 0, juvenile: 0, adult: 5, elder: 0, pregnant: 0, birthsCumulative: 3, deathsCumulative: 2 },
+    ],
+  });
+  const object = new RegionDurableObject(ctx, env);
+  await ctx.ready;
+  await object.fetch(request("/api/world/snapshot"));
+  const series = await (await object.fetch(request("/api/population/timeseries"))).json();
+  assert.deepEqual(series.deathsCumulativeByCause, {});
+  assert.deepEqual(series.samples[0].deathsCumulativeByCause, {});
+  assert.equal(series.birthsCumulative, 3);
+  assert.equal(series.deathsCumulative, 2);
+});
+
 test("population timeseries trims stored samples to max retention (R2/④)", async () => {
   const ctx = new MemoryState();
   const seedSamples = Array.from({ length: 1441 }, (_, i) => ({

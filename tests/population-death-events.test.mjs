@@ -123,6 +123,48 @@ test("tick reports births and deaths for the current tick", () => {
   assert.ok(result.deaths >= 1);
 });
 
+test("tick groups deaths by cause and tickMany accumulates them", () => {
+  const state = createInitialWorld({ seed: 39045 });
+  const agent = adultWithBirth(state, 0, "cause-victim");
+  agent.hp = 1;
+  agent.energy = 0;
+  agent.autonomy = true;
+  const faction = state.factions.find((entry) => entry.id === agent.factionId);
+  assert.ok(faction);
+  faction.resources.food = 0;
+  for (const structure of state.structures) structure.storage.food = 0;
+  for (const tile of state.tiles) if (tile.resource?.kind === "food") tile.resource.amount = 0;
+  state.agents = [agent];
+
+  const runtime = new WorldRuntime({ state });
+  const result = runtime.tick();
+  assert.equal(result.deaths, 1);
+  assert.deepEqual(result.deathCauses, { starvation: 1 });
+
+  const many = runtime.tickMany(3);
+  assert.equal(many.deaths, 0);
+  assert.deepEqual(many.deathCauses, {});
+});
+
+test("death events without a cause attribute count as unknown", () => {
+  const state = createInitialWorld({ seed: 39046 });
+  state.agents = [];
+  state.events = [{
+    id: "legacy-death",
+    tick: 1,
+    kind: "agent_died",
+    message: "legacy",
+    agentId: "legacy-agent",
+    position: { x: 0, y: 0 },
+  }];
+  state.tick = 0;
+
+  const runtime = new WorldRuntime({ state });
+  const result = runtime.tick();
+  assert.equal(result.deaths, 1);
+  assert.deepEqual(result.deathCauses, { unknown: 1 });
+});
+
 
 test("agent_died events do not affect construction relationship extraction (R1/②)", () => {
   const state = createInitialWorld({ seed: 39043 });
