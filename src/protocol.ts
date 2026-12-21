@@ -391,37 +391,58 @@ export const DEFAULT_SIMULATION_CONFIG: SimulationConfig = {
 // is the physical resource space the finished structure provides.
 export const BUILD_RECIPES: Record<
   StructureType,
-  { cost: Inventory; work: number; workCapacity: number; storageCapacity: number }
+  {
+    cost: Inventory;
+    work: number;
+    workCapacity: number;
+    storageCapacity: number;
+    // #24: 住宅容量。active 建物が提供する収容人口。妊娠は勢力人口が
+    // 住宅容量に達すると停止する（出生そのものは止めない）。
+    housingCapacity: number;
+    // #24: サービス容量。建物を同時に利用できる BOT 数の目安で、
+    // deposit スループットと目的地リバランスの混雑判定をタイプ別にする。
+    serviceCapacity: number;
+  }
 > = {
   camp: {
     cost: { wood: 8, stone: 4, food: 0, water: 0 },
     work: 6,
     workCapacity: 2,
     storageCapacity: 120,
+    housingCapacity: 12,
+    serviceCapacity: 6,
   },
   storehouse: {
     cost: { wood: 14, stone: 8, food: 0, water: 0 },
     work: 9,
     workCapacity: 3,
     storageCapacity: 500,
+    housingCapacity: 2,
+    serviceCapacity: 4,
   },
   market: {
     cost: { wood: 12, stone: 10, food: 4, water: 0 },
     work: 11,
     workCapacity: 3,
     storageCapacity: 250,
+    housingCapacity: 4,
+    serviceCapacity: 5,
   },
   workshop: {
     cost: { wood: 10, stone: 14, food: 2, water: 0 },
     work: 13,
     workCapacity: 4,
     storageCapacity: 200,
+    housingCapacity: 2,
+    serviceCapacity: 3,
   },
   well: {
     cost: { wood: 6, stone: 10, food: 0, water: 0 },
     work: 8,
     workCapacity: 2,
     storageCapacity: 300,
+    housingCapacity: 0,
+    serviceCapacity: 2,
   },
 };
 

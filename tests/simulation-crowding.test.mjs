@@ -366,14 +366,16 @@ test("same-cell crowding throttles deposit throughput without losing cargo", () 
   const faction = state.factions.find((entry) => entry.id === worker.factionId);
   assert.ok(faction);
 
+  // #24: 混雑判定は建物タイプ別サービス容量。storehouse の容量は 4 なので
+  // worker + 3 blockers = 4 で混雑（camp 容量 6 では同人数は混雑しない）。
   const store = {
     id: "crowded-store",
     factionId: worker.factionId,
-    type: "camp",
+    type: "storehouse",
     position: { x: 7, y: 5 },
     status: "active",
-    progress: 6,
-    requiredProgress: 6,
+    progress: 9,
+    requiredProgress: 9,
     storage: { wood: 0, stone: 0, food: 0 },
   };
   state.structures = [store];
@@ -390,8 +392,8 @@ test("same-cell crowding throttles deposit throughput without losing cargo", () 
 
   const blockers = state.agents
     .filter((agent) => agent.id !== worker.id)
-    .slice(0, 2);
-  assert.equal(blockers.length, 2);
+    .slice(0, 3);
+  assert.equal(blockers.length, 3);
   for (const blocker of blockers) {
     blocker.position = { ...store.position };
     blocker.autonomy = false;
@@ -407,7 +409,7 @@ test("same-cell crowding throttles deposit throughput without losing cargo", () 
   assert.ok(depositor);
   assert.ok(nextStore);
   assert.ok(nextFaction);
-  assert.equal(depositor.inventory.wood, 3, "three BOTs on one service hex should leave half the cargo queued");
+  assert.equal(depositor.inventory.wood, 3, "four BOTs on one storehouse service hex should leave half the cargo queued");
   assert.equal(nextStore.storage.wood, 3, "storage must receive exactly the throttled cargo amount");
   assert.equal(nextFaction.resources.wood, factionWoodBefore + 3, "faction accounting must match stored cargo");
   assert.equal(depositor.task?.type, "deposit", "remaining cargo should keep the deposit intent alive");
