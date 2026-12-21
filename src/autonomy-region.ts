@@ -482,7 +482,9 @@ function hasActiveFactionStructure(state: WorldState, factionId: string): boolea
 function factionStorageCapacityLeft(state: WorldState, factionId: string): number {
   return state.structures
     .filter((structure) =>
-      structure.factionId === factionId && structure.status === "active"
+      // Wells are reserved for drawn water (materials never move into them),
+      // so their free capacity cannot count toward unloading cargo.
+      structure.factionId === factionId && structure.status === "active" && structure.type !== "well"
     )
     .reduce((available, structure) =>
       available + Math.max(

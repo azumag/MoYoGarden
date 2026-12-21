@@ -222,8 +222,10 @@ export function settlementFamilyAdmissionHeadroom(state: WorldState, factionId: 
   if (!activeStructures.some((structure) => structure.type === "camp")) return 0;
   const housingHeadroom = settlementFamilyHousingHeadroom(state, factionId);
   if (housingHeadroom <= 0) return 0;
+  // Wells are reserved for drawn water; their free capacity cannot support
+  // settler cargo, so it does not count toward admission headroom.
   const storageHeadroom = activeStructures.reduce(
-    (sum, structure) => sum + Math.max(
+    (sum, structure) => structure.type === "well" ? sum : sum + Math.max(
       0,
       BUILD_RECIPES[structure.type].storageCapacity - inventoryTotal(structure.storage),
     ),

@@ -19,6 +19,9 @@ function demographicFixture(food = 10) {
     if (structure.factionId === faction.id) structure.storage.food = 0;
   }
   faction.resources.food = food;
+  // Keep water secure: these tests isolate food metabolism, and water deficit
+  // is lethal in the same cadence.
+  faction.resources.water = 10_000;
   state.structures.push({
     id: "demography-maintenance-store",
     factionId: faction.id,
@@ -27,7 +30,7 @@ function demographicFixture(food = 10) {
     status: "active",
     progress: 10,
     requiredProgress: 10,
-    storage: { wood: 0, stone: 0, food },
+    storage: { wood: 0, stone: 0, food, water: 10_000 },
   });
 
   parent.energy = 80;
@@ -121,8 +124,9 @@ test("basal metabolism makes every living resident consume food even while idle"
     status: "active",
     progress: 10,
     requiredProgress: 10,
-    storage: { wood: 0, stone: 0, food },
+    storage: { wood: 0, stone: 0, food, water: 10_000 },
   });
+  faction.resources.water = 10_000;
   for (const resident of residents) {
     resident.autonomy = false;
     resident.energy = 80;
@@ -152,6 +156,18 @@ test("persistent food deficit can kill an idle legacy founder without a populati
   delete victim.pregnancy;
   faction.resources.food = 0;
   for (const structure of state.structures) structure.storage.food = 0;
+  // Water stays secure so the food deficit is the only lethal pressure.
+  faction.resources.water = 10_000;
+  state.structures.push({
+    id: "water-security-store",
+    factionId: faction.id,
+    type: "storehouse",
+    position: { ...victim.position },
+    status: "active",
+    progress: 10,
+    requiredProgress: 10,
+    storage: { wood: 0, stone: 0, food: 0, water: 10_000 },
+  });
 
   state.tick = POPULATION_BASAL_FOOD_INTERVAL_TICKS;
   applyPopulationAging(state);
@@ -187,9 +203,10 @@ test("scarce daily food rotates deterministically instead of starving the same r
     status: "active",
     progress: 10,
     requiredProgress: 10,
-    storage: { wood: 0, stone: 0, food: 1 },
+    storage: { wood: 0, stone: 0, food: 1, water: 10_000 },
   });
   faction.resources.food = 1;
+  faction.resources.water = 10_000;
 
   state.tick = POPULATION_BASAL_FOOD_INTERVAL_TICKS;
   applyPopulationAging(state);

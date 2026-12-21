@@ -1682,8 +1682,12 @@ function nearestDepositStructure(
   // space (a well holding fractional drawn water) cannot receive anything.
   // Treating it as a candidate would trap depositors in a reselection loop:
   // they would pick it forever while a farther storehouse sits usable.
+  // Wells are excluded from deposit candidacy: their storage is reserved for
+  // drawn water, and filling it with wood/stone/food would crowd out water
+  // production entirely. Gathered water can be deposited into any other
+  // structure — consumption draws from all of them equally.
   const candidates = activeFactionStructures(state, factionId)
-    .filter((structure) => storageCapacityLeft(structure) >= 1);
+    .filter((structure) => structure.type !== "well" && storageCapacityLeft(structure) >= 1);
   const congestion = depositCongestionIndex(state, candidates);
   return candidates
     .sort((a, b) => {
@@ -1763,6 +1767,41 @@ function buildSitePreservesStructureAccess(state: WorldState, position: GridPosi
     .every((structure) => hasUsableStructureAccess(state, structure.position, position));
 }
 
+// Wells need the water table within reach, so site selection ranks candidates
+// by groundwaterDepthAt first: a well drilled into a deep-aquifer tile produces
+// nothing regardless of convenience. Distance/congestion ordering then breaks
+// ties exactly like generic build siting.
+function findWellSite(
+  state: WorldState,
+  origin: GridPosition,
+  factionId: string,
+): GridPosition | undefined {
+  const occupied = new Set(state.structures.map((structure) => `${structure.position.x},${structure.position.y}`));
+  const candidates = state.tiles
+    .filter((tile) => tile.terrain !== "water" && !occupied.has(`${tile.x},${tile.y}`))
+    .filter((tile) => buildSitePreservesStructureAccess(state, tile))
+    .filter((tile) => manhattanDistance(tile, origin) <= 5);
+  if (candidates.length === 0) return undefined;
+  const congestion = buildCongestionIndex(state);
+  candidates.sort((a, b) => {
+    const depthA = groundwaterDepthAt(state, a);
+    const depthB = groundwaterDepthAt(state, b);
+    return (
+      depthA - depthB ||
+      manhattanDistance(a, origin) - manhattanDistance(b, origin) ||
+      (congestion.get(positionKey(a)) ?? 0) - (congestion.get(positionKey(b)) ?? 0) ||
+      a.y - b.y ||
+      a.x - b.x
+    );
+  });
+  const ownPositions = new Set(
+    state.agents.filter((agent) => agent.factionId === factionId).map((agent) => `${agent.position.x},${agent.position.y}`),
+  );
+  const candidate =
+    candidates.find((entry) => !ownPositions.has(`${entry.x},${entry.y}`)) ?? candidates[0];
+  return candidate === undefined ? undefined : { x: candidate.x, y: candidate.y };
+}
+
 function findBuildSite(
   state: WorldState,
   origin: GridPosition,
@@ -1810,7 +1849,7 @@ function autonomyTask(state: WorldState, agent: Agent): AgentTask | undefined {
   const base = { source: "autonomy" as const, issuedAtTick };
   const structures = activeFactionStructures(state, agent.factionId);
   const inventoryAmount = inventoryTotal(agent.inventory);
-  const hasAvailableStorage = structures.some((structure) => storageCapacityLeft(structure) >= 1);
+  const hasAvailableStorage = structures.some((structure) => structure.type !== "well" && storageCapacityLeft(structure) >= 1);
 
   if (
     structures.length > 0 &&
@@ -1858,7 +1897,10 @@ function autonomyTask(state: WorldState, agent: Agent): AgentTask | undefined {
       };
     }
 
-    const buildOrder: readonly StructureType[] = ["storehouse", "market", "workshop"];
+    // Wells lead the order: basal water consumption is lethal, so water
+    // infrastructure outranks storage and craft buildings. One active well
+    // sustains a faction-sized population for a compressed day.
+    const buildOrder: readonly StructureType[] = ["well", "storehouse", "market", "workshop"];
     for (const type of buildOrder) {
       const existing = state.structures.find(
         (structure) => structure.factionId === agent.factionId && structure.type === type,
@@ -1874,7 +1916,9 @@ function autonomyTask(state: WorldState, agent: Agent): AgentTask | undefined {
       }
       if (existing === undefined) {
         if (factionCanAfford(state, agent.factionId, BUILD_RECIPES[type].cost)) {
-          const target = findBuildSite(state, camp.position, agent.factionId);
+          const target = type === "well"
+            ? findWellSite(state, camp.position, agent.factionId)
+            : findBuildSite(state, camp.position, agent.factionId);
           if (target !== undefined) return { ...base, type: "build", structureType: type, target };
         }
         if (inventoryAmount > 0 && hasAvailableStorage) return { ...base, type: "deposit" };
@@ -1992,7 +2036,7 @@ function rebalanceAutonomousDepositTarget(
     return structure;
   }
   const candidates = activeFactionStructures(state, agent.factionId)
-    .filter((candidate) => storageCapacityLeft(candidate) >= 1);
+    .filter((candidate) => candidate.type !== "well" && storageCapacityLeft(candidate) >= 1);
   const congestion = depositCongestionIndex(state, candidates);
   if ((congestion.get(structure.id) ?? 0) < DEPOSIT_CROWDING_THRESHOLD) return structure;
 
@@ -2133,6 +2177,9 @@ function executeDeposit(
     storageCapacityLeft(structure),
   );
   for (const kind of RESOURCE_KINDS) {
+    // A well's storage is reserved for drawn water: other materials never
+    // move into it, even when an explicit command targets the well.
+    if (structure.type === "well" && kind !== "water") continue;
     // Resources are integer mass: fractional free space (a well holding
     // fractional drawn water) cannot admit fractional amounts of wood, stone,
     // food, or water, so only whole units that fit may move.

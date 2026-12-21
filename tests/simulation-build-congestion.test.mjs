@@ -38,6 +38,17 @@ test("autonomous builder avoids an equally near build hex already targeted by an
     requiredProgress: 6,
     storage: { wood: 0, stone: 0, food: 0 },
   }];
+  state.structures.push({
+    id: "prebuilt-well",
+    factionId: builder.factionId,
+    type: "well",
+    position: { x: 0, y: 0 },
+    status: "active",
+    progress: 8,
+    requiredProgress: 8,
+    storage: { wood: 0, stone: 0, food: 0 },
+  });
+
 
   const claimed = state.tiles.find((tile) => tile.x === 8 && tile.y === 5);
   const open = state.tiles.find((tile) => tile.x === 7 && tile.y === 6);
