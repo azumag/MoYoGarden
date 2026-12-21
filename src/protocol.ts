@@ -185,6 +185,11 @@ export interface Agent {
   // never a source-local coordinate or structure ID, so ownership handoff can
   // safely preserve it across intermediate regions without a schema bump.
   settlementFamilyTargetRegionId?: string;
+  // Fractional surface water gathered but not yet consolidated into the integer
+  // inventory. Same pattern as the well's waterAccumulator: fractional water in
+  // transit here still counts toward the world water balance. Optional for
+  // schemaVersion=1 compatibility (absent means zero).
+  waterAccumulator?: number;
   task?: AgentTask;
 }
 

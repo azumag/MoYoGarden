@@ -84,7 +84,7 @@ const SPRING_DISCHARGE_COEFFICIENT = 0.15;
 // structure's fractional waterAccumulator over many ticks.
 const WELL_MAX_REACH_DEPTH = 0.1;
 const WELL_DRAW_COEFFICIENT = 0.5;
-const SURFACE_WATER_CAP = 0.05;
+const SURFACE_WATER_CAP = 0.8;
 const CAPILLARY_REACH = 0.03;
 const CAPILLARY_RATE = 0.02;
 const EROSION_SLOPE_SCALE = 0.18;
@@ -2002,6 +2002,35 @@ function autonomyTask(state: WorldState, agent: Agent): AgentTask | undefined {
     }
   }
 
+  // #25 slice 3: 貯水が人口に対して枯渇気味なら地表水の採取を優先する。
+  // 井戸は建設に時間がかかり季節で干上がるため、河川・湖からの直接取水が
+  // 橋渡しの供給経路になる。同時に採取へ向かうのは勢力あたり2人までに
+  // 絞り、労働力の埋没を防ぐ。
+  const factionWater = getFaction(state, agent.factionId);
+  if (factionWater !== undefined && inventoryTotal(agent.inventory) < agent.capacity) {
+    const population = Math.max(1, state.agents.filter(
+      (candidate) => candidate.factionId === agent.factionId && candidate.hp > 0,
+    ).length);
+    const storedWater = activeFactionStructures(state, agent.factionId)
+      .reduce((sum, structure) => sum + (structure.storage.water ?? 0), 0);
+    const waterPerCapita = storedWater / population;
+    if (waterPerCapita < 2) {
+      const waterGatherers = state.agents.filter(
+        (candidate) =>
+          candidate.id !== agent.id &&
+          candidate.factionId === agent.factionId &&
+          candidate.task?.type === "gather" &&
+          candidate.task.resource === "water",
+      ).length;
+      if (waterGatherers < 2) {
+        const stand = nearestWaterStandTile(state, agent.position);
+        if (stand !== undefined) {
+          return { ...base, type: "gather", resource: "water", target: stand };
+        }
+      }
+    }
+  }
+
   const resource: ResourceKind =
     agent.role === "woodcutter" ? "wood" : agent.role === "miner" ? "stone" : "food";
   const target = nearestResource(state, agent.position, resource);
@@ -2088,6 +2117,60 @@ function rebalanceAutonomousDepositTarget(
   return candidate;
 }
 
+// Surface-water gathering (#25 backlog slice 3): agents cannot enter water
+// terrain, so a water gather target is a LAND tile adjacent to a water tile.
+// Surface water volumes are fractional depths far below integer inventory mass
+// (measured: cap 0.05/tile, whole-system equilibrium ~1.5 units), so drawing is
+// fractional and accumulates in agent.waterAccumulator — the same pattern as
+// the well's structure-side accumulator. Conservation is exact: the water
+// tile's surfaceWater decreases by precisely the amount the agent carries,
+// whether consolidated into integer inventory or still fractional in transit.
+const SURFACE_WATER_GATHER_EPSILON = 1e-9;
+
+function adjacentWaterTileAt(
+  state: WorldState,
+  position: GridPosition,
+): (Tile & { surfaceWater: number }) | undefined {
+  let best: (Tile & { surfaceWater: number }) | undefined;
+  for (const step of HEX_GRID_STEPS) {
+    const neighbor = getTile(state, { x: position.x + step.x, y: position.y + step.y });
+    if (neighbor?.terrain !== "water") continue;
+    const surfaceWater = Math.max(0, neighbor.surfaceWater ?? 0);
+    if (surfaceWater <= SURFACE_WATER_GATHER_EPSILON) continue;
+    if (
+      best === undefined ||
+      surfaceWater > best.surfaceWater ||
+      (surfaceWater === best.surfaceWater && (neighbor.y < best.y || (neighbor.y === best.y && neighbor.x < best.x)))
+    ) {
+      best = neighbor as Tile & { surfaceWater: number };
+    }
+  }
+  return best;
+}
+
+function nearestWaterStandTile(
+  state: WorldState,
+  origin: GridPosition,
+): GridPosition | undefined {
+  const candidates = new Map<string, GridPosition>();
+  for (const tile of state.tiles) {
+    if (tile.terrain !== "water") continue;
+    if (Math.max(0, tile.surfaceWater ?? 0) <= SURFACE_WATER_GATHER_EPSILON) continue;
+    for (const step of HEX_GRID_STEPS) {
+      const stand = { x: tile.x + step.x, y: tile.y + step.y };
+      const standTile = getTile(state, stand);
+      if (standTile === undefined || standTile.terrain === "water") continue;
+      if (!inBounds(state, stand)) continue;
+      candidates.set(positionKey(stand), stand);
+    }
+  }
+  const sorted = [...candidates.values()].sort((a, b) => {
+    const distance = manhattanDistance(a, origin) - manhattanDistance(b, origin);
+    return distance !== 0 ? distance : a.y - b.y || a.x - b.x;
+  });
+  return sorted[0];
+}
+
 function executeGather(
   state: WorldState,
   agent: Agent,
@@ -2101,12 +2184,13 @@ function executeGather(
   }
   let target = task.target;
   const targetTile = target === undefined ? undefined : getTile(state, target);
-  if (
-    target === undefined ||
-    targetTile?.resource?.kind !== task.resource ||
-    targetTile.resource.amount <= 0
-  ) {
-    target = nearestResource(state, agent.position, task.resource);
+  const targetValid = task.resource === "water"
+    ? targetTile !== undefined && targetTile.terrain !== "water" && adjacentWaterTileAt(state, targetTile) !== undefined
+    : targetTile?.resource?.kind === task.resource && targetTile.resource.amount > 0;
+  if (target === undefined || !targetValid) {
+    target = task.resource === "water"
+      ? nearestWaterStandTile(state, agent.position)
+      : nearestResource(state, agent.position, task.resource);
     if (target === undefined) {
       delete agent.task;
       agent.status = `no ${task.resource} known`;
@@ -2126,30 +2210,57 @@ function executeGather(
   }
 
   const tile = getTile(state, agent.position);
-  if (tile?.resource?.kind !== task.resource || tile.resource.amount <= 0) {
+  const waterSource = task.resource === "water" && tile !== undefined
+    ? adjacentWaterTileAt(state, tile)
+    : undefined;
+  if (task.resource === "water" ? waterSource === undefined : tile?.resource?.kind !== task.resource || tile.resource.amount <= 0) {
     delete agent.task;
     agent.status = `${task.resource} depleted`;
     return;
   }
   const capacityLeft = agent.capacity - inventoryTotal(agent.inventory);
   const crowding = localAgentCrowding(state, agent.position);
-  const amount = Math.min(
-    gatherAmountAtCrowding(crowding),
-    tile.resource.amount,
-    capacityLeft,
-  );
-  tile.resource.amount -= amount;
-  agent.inventory[task.resource] += amount;
+  let amount: number;
+  if (waterSource === undefined) {
+    amount = Math.min(
+      gatherAmountAtCrowding(crowding),
+      tile!.resource!.amount,
+      capacityLeft,
+    );
+    tile!.resource!.amount -= amount;
+    agent.inventory[task.resource] += amount;
+  } else {
+    // Fractional draw: the gather rate bounds the continuous volume moved per
+    // action, but only whole units ever enter the integer inventory. The rest
+    // is carried in the agent's accumulator and consolidates on later draws.
+    const drawn = Math.min(
+      gatherAmountAtCrowding(crowding),
+      waterSource.surfaceWater,
+    );
+    if (drawn <= SURFACE_WATER_GATHER_EPSILON) {
+      delete agent.task;
+      agent.status = `${task.resource} depleted`;
+      return;
+    }
+    waterSource.surfaceWater -= drawn;
+    const accumulator = (agent.waterAccumulator ?? 0) + drawn;
+    const consolidated = Math.min(Math.floor(accumulator), capacityLeft);
+    agent.inventory.water = (agent.inventory.water ?? 0) + consolidated;
+    agent.waterAccumulator = accumulator - consolidated;
+    amount = consolidated;
+  }
   agent.energy = Math.max(0, agent.energy - 1);
   agent.status = `gathering ${task.resource}`;
-  addEvent(state, {
-    kind: "resource_gathered",
-    message: `${agent.name} gathered ${amount} ${task.resource}.`,
-    agentId: agent.id,
-    factionId: agent.factionId,
-    position: { ...agent.position },
-    data: { resource: task.resource, amount },
-  });
+  if (waterSource === undefined || amount > 0) {
+    addEvent(state, {
+      kind: "resource_gathered",
+      message: `${agent.name} gathered ${amount} ${task.resource}.`,
+      agentId: agent.id,
+      factionId: agent.factionId,
+      position: { ...agent.position },
+      data: { resource: task.resource, amount },
+    });
+  }
 
   const hasCamp = state.structures.some(
     (structure) => structure.factionId === agent.factionId && structure.type === "camp",
@@ -2163,11 +2274,11 @@ function executeGather(
     agent.status = `${task.resource} secured for founding camp`;
   }
 
-  if (tile.resource.amount === 0) {
+  if (waterSource === undefined && tile!.resource!.amount === 0) {
     addEvent(state, {
       kind: "resource_depleted",
-      message: `${task.resource} at ${tile.x},${tile.y} was depleted.`,
-      position: { x: tile.x, y: tile.y },
+      message: `${task.resource} at ${tile!.x},${tile!.y} was depleted.`,
+      position: { x: tile!.x, y: tile!.y },
       data: { resource: task.resource },
     });
     delete agent.task;
