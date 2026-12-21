@@ -6,7 +6,7 @@ import {
   type WorldState,
 } from "./protocol.js";
 import { isHexGridCell } from "./hex-grid.js";
-import { WorldRuntime } from "./runtime.js";
+import { WorldRuntime, factionHousingCapacity } from "./runtime.js";
 import { updateTileHydrology } from "./simulation.js";
 import { createInitialWorld, validateWorldState } from "./world.js";
 import {
@@ -83,6 +83,12 @@ const POPULATION_SERIES_KEY = "population_series";
 const POPULATION_SERIES_SAMPLE_EVERY_TICKS = 60;
 const POPULATION_SERIES_MAX_SAMPLES = 1440;
 
+interface PopulationSeriesFactionSample {
+  id: string;
+  living: number;
+  housingCapacity: number;
+}
+
 interface PopulationSeriesSample {
   tick: number;
   timestampMs: number;
@@ -95,6 +101,10 @@ interface PopulationSeriesSample {
   birthsCumulative: number;
   deathsCumulative: number;
   deathsCumulativeByCause: Record<string, number>;
+  // #24 observability: 勢力ごとの人口と住宅容量。容量到達（妊娠停止）が
+  // 時系列で追えるようにする。rolling deploy 互換のため optional で追加し、
+  // 既存の保存済み sample はフィールドを持たないまま読める。
+  factions?: PopulationSeriesFactionSample[];
 }
 
 interface StoredPopulationSeries {
@@ -139,6 +149,13 @@ function populationSampleFromState(
     else adult += 1;
     if (agent.pregnancy !== undefined) pregnant += 1;
   }
+  const factions = [...state.factions]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((faction) => ({
+      id: faction.id,
+      living: state.agents.filter((agent) => agent.factionId === faction.id).length,
+      housingCapacity: factionHousingCapacity(state, faction.id),
+    }));
   return {
     tick: state.tick,
     timestampMs,
@@ -151,6 +168,7 @@ function populationSampleFromState(
     birthsCumulative,
     deathsCumulative,
     deathsCumulativeByCause: { ...deathsCumulativeByCause },
+    factions,
   };
 }
 
