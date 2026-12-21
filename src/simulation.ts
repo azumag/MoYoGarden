@@ -462,7 +462,13 @@ export function updateTileSoilMoisture(
       tile.soilMoisture = clamp01(baseMoisture) * capacity * 0.6;
     }
     if (tile.groundwaterStorage === undefined || !Number.isFinite(tile.groundwaterStorage)) {
-      tile.groundwaterStorage = 0;
+      // #25 D-scale: 成熟地形のスピンアップ。降水場の振動には複数日の乾期があり、
+      // 無水初期化だと帯水層が充填するまでの 2-3 日で勢力が渇水死してしまう。
+      // 世界はエージェント到着以前から存在するという前提で、孔隙容量の 7 割を
+      // 初期充填する。厚いカラムほど深水になり薄いカラム(高地)ほど浅いため、
+      // 初期の井戸立地は薄い土壌へ偏る texture が自然に出る。
+      const initPorosity = derivePorosity(seed, globalX, globalY, conditions.elevation);
+      tile.groundwaterStorage = initPorosity * Math.max(0, tile.soilThickness ?? 0) * 0.7;
     }
 
     const precip = precipitationAt(seed, globalX, globalY, tick) * WATER_BALANCE_INTERVAL;
@@ -484,9 +490,10 @@ export function updateTileSoilMoisture(
 
     // #25 Phase 2 (corrected): percolation moves excess above field capacity from
     // soil moisture (unsaturated zone) to groundwater storage (saturated zone).
-    const bedrock = Math.max(0, tile.bedrockElevation ?? 0);
-    const surface = Math.max(bedrock, tile.elevation ?? (bedrock + soilThickness));
-    const maxStorage = Math.max(0, porosity * Math.max(0, surface - bedrock)); // pore cap
+    // #25 D-scale: 土壌カラム厚の引き上げで bedrockElevation は負になりうる。
+    // 0 へクランプすると孔隙容量が elevation 依存に歪みカラム厚スケールが効かない
+    // ため、帯水層容量は実カラム厚（不飽和+飽和帯の母岩上の土壌柱）から直接取る。
+    const maxStorage = Math.max(0, porosity * Math.max(0, soilThickness)); // pore cap
     const fieldCapacity = capacity * 0.6;
     const percRate = 0.08; // <= 0.1/step
     let storage = Math.max(0, tile.groundwaterStorage ?? 0);
@@ -803,6 +810,18 @@ export function applyGroundwaterFlow(
     }
     return value;
   };
+  const porosity = new Map<string, number>();
+  const porosityFor = (tile: Tile): number => {
+    const key = positionKey(tile);
+    let value = porosity.get(key);
+    if (value === undefined) {
+      const { globalX, globalY } = getTileGlobalPosition(state, tile);
+      const conditions = sampleWorldConditions(seed, globalX, globalY);
+      value = derivePorosity(seed, globalX, globalY, conditions.elevation);
+      porosity.set(key, value);
+    }
+    return value;
+  };
   const defaultConductivity = (tileA: Tile, tileB: Tile): number =>
     Math.min(permeabilityFor(tileA), permeabilityFor(tileB)) * GROUNDWATER_CONDUCTIVITY_SCALE;
 
@@ -842,14 +861,25 @@ export function applyGroundwaterFlow(
   }
 
   // Normalize so total outflow never exceeds the cell's snapshot storage.
+  // #25 D-scale: 受入側は孔隙容量で拘束する。大きな水頭勾配では受入タイルが
+  // 孔隙容量を超えて過充填されうるため、流入は残容量までとし、
+  // 運ばれなかった水は流出元に残る（保存則は不変）。
   const delta = new Map<string, number>();
+  const appliedIn = new Map<string, number>();
   let totalFlux = 0;
   for (const edge of edges) {
     const requested = requestedOut.get(edge.source) ?? 0;
     const available = storage.get(edge.source) ?? 0;
-    const applied = requested > available ? edge.flux * (available / requested) : edge.flux;
+    let applied = requested > available ? edge.flux * (available / requested) : edge.flux;
+    const targetTile = landIndex.get(edge.target);
+    if (targetTile !== undefined) {
+      const targetCap = porosityFor(targetTile) * Math.max(0, targetTile.soilThickness ?? 0);
+      const targetRoom = Math.max(0, targetCap - (storage.get(edge.target) ?? 0) - (appliedIn.get(edge.target) ?? 0));
+      if (applied > targetRoom) applied = targetRoom;
+    }
     if (applied <= 0) continue;
     totalFlux += applied;
+    appliedIn.set(edge.target, (appliedIn.get(edge.target) ?? 0) + applied);
     delta.set(edge.source, (delta.get(edge.source) ?? 0) - applied);
     delta.set(edge.target, (delta.get(edge.target) ?? 0) + applied);
   }
@@ -1011,7 +1041,7 @@ export function applyTerrainErosion(state: WorldState): TerrainErosionLedger {
     if (tile.terrain === "water" || !inBounds(state, tile)) continue;
     const key = positionKey(tile);
     beforeSoil.set(key, Math.max(0, tile.soilThickness ?? 0));
-    beforeBedrock.set(key, Math.max(0, tile.bedrockElevation ?? 0));
+    beforeBedrock.set(key, tile.bedrockElevation ?? 0);
   }
 
   for (const tile of state.tiles) {
@@ -1023,7 +1053,10 @@ export function applyTerrainErosion(state: WorldState): TerrainErosionLedger {
     }
     if (!inBounds(state, tile)) continue;
     const key = positionKey(tile);
-    let bedrock = Math.max(0, (tile.bedrockElevation ?? 0) + (bedrockDelta.get(key) ?? 0));
+    // #25 D-scale: bedrockElevation は負になりうる。0 へクランプすると侵食のたびに
+    // 負岩盤が消失し bedrock+soil で再計算される地表が非物理的に隆起するため、
+    // 岩盤は符号を保存する。非負であるべきなのは残土だけ。
+    let bedrock = (tile.bedrockElevation ?? 0) + (bedrockDelta.get(key) ?? 0);
     let soil = Math.max(0, tile.soilThickness ?? 0) + (soilDelta.get(key) ?? 0);
     if (soil < 0) soil = 0;
     let elevation = bedrock + soil;
@@ -1046,7 +1079,7 @@ export function applyTerrainErosion(state: WorldState): TerrainErosionLedger {
     const soilBefore = beforeSoil.get(key) ?? 0;
     const soilAfter = Math.max(0, tile.soilThickness ?? 0);
     const bedrockBefore = beforeBedrock.get(key) ?? 0;
-    const bedrockAfter = Math.max(0, tile.bedrockElevation ?? 0);
+    const bedrockAfter = tile.bedrockElevation ?? 0;
     const soilDiff = soilAfter - soilBefore;
     const bedrockDiff = bedrockAfter - bedrockBefore;
     if (soilDiff < 0) removed += -soilDiff;
@@ -2551,7 +2584,9 @@ function produceWellWater(state: WorldState): void {
     const storage = Math.max(0, tile.groundwaterStorage ?? 0);
     if (storage <= 0) continue;
     const head = groundwaterHeadAt(state, tile);
-    const bedrock = Math.max(0, tile.bedrockElevation ?? 0);
+    // #25 D-scale: bedrockElevation は負になりうる。飽和帯厚さは head と実際の
+    // 岩盤面の差であり、0 へクランプすると負岩盤タイルで過小評価してしまう。
+    const bedrock = tile.bedrockElevation ?? 0;
     const saturatedThickness = Math.max(0, head - bedrock);
     if (saturatedThickness <= 0) continue;
     const capacityLeft = storageCapacityLeft(well);

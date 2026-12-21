@@ -165,14 +165,25 @@ test("well production is deterministic across identical runs", () => {
 });
 
 test("saturated thickness drives yield: richer aquifer draws faster", () => {
+  // D-scale (#25): 厚いカラム世界では恣意的な storage は孔隙容量を超過し、
+  // 自噴・横方向フローの散逸が収支を支配して yield 単調性を読めなくする。
+  // 全タイルを薄い均一カラムに揃え、近傍との水頭差を小さく保ったうえで、
+  // 到達圏内の部分充填どうしを比較する。
   const make = (storage) => {
     const state = worldWithWell();
+    for (const tile of state.tiles) {
+      if (tile.terrain === "water") continue;
+      tile.bedrockElevation = 0.15;
+      tile.soilThickness = 0.15;
+      tile.elevation = 0.3;
+      tile.groundwaterStorage = 0.02;
+    }
     const well = wellOf(state);
     tileOf(state, well).groundwaterStorage = storage;
     return state;
   };
-  const rich = tick(make(0.9));
-  const poor = tick(make(0.2));
+  const rich = tick(make(0.04));
+  const poor = tick(make(0.025));
   const drawn = (state) => {
     const well = wellOf(state);
     return (well.waterAccumulator ?? 0) + well.storage.water;

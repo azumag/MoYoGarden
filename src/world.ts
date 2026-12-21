@@ -22,6 +22,8 @@ import {
   positionKey,
 } from "./protocol.js";
 import { createRandom } from "./prng.js";
+import { regionGlobalCellOrigin } from "./region-topology.js";
+import { derivePorosity } from "./world-scale.js";
 
 export interface WorldOptions {
   seed?: number;
@@ -66,7 +68,10 @@ const ROLE_ORDER: readonly AgentRole[] = [
 ];
 
 const ELEVATION_WATER_RADIUS = 5;
-const SOIL_THICKNESS_MAX = 0.06;
+// #25 D-scale (owner decision 2026-12-22): 土壌カラム厚の地形スケールを引き上げ、
+// 帯水層の孔隙容量が勢力の水需要に対して成立する次元へ持って行く。
+// 0.06 -> 0.96 (16x): 低地のカラム厚は ~0.4 になり孔隙容量は従来の約8倍。
+const SOIL_THICKNESS_MAX = 0.96;
 
 function soilThicknessFromElevation(elevation: number): number {
   if (elevation <= 0) return 0;
@@ -95,7 +100,10 @@ export function splitTileTerrainLayers(tile: Tile): void {
   }
 
   const elevation = Number.isFinite(tile.elevation ?? Number.NaN) ? tile.elevation ?? 0 : 0;
-  const soilThickness = Math.min(soilThicknessFromElevation(elevation), elevation);
+  // #25 D-scale: カラム厚を elevation でクランプしない。地形スケール引き上げ後は
+  // 土壌柱が標高データム(0)より深くまで伸び bedrockElevation は負になりうる。
+  // 水文の head 計算は負の基準面をそのまま扱える（#25 Phase 2 corrected）。
+  const soilThickness = soilThicknessFromElevation(elevation);
   const bedrockElevation = elevation - soilThickness;
   tile.bedrockElevation = bedrockElevation;
   tile.soilThickness = soilThickness;
@@ -123,9 +131,10 @@ export function ensureTileTerrainLayers(
       continue;
     }
     if (!inBounds(state, tile)) continue;
-    if (tile.groundwaterStorage === undefined || !Number.isFinite(tile.groundwaterStorage)) {
-      tile.groundwaterStorage = 0; // #25 Phase 2 lazy init
-    } else if (tile.groundwaterStorage < 0) {
+    // #25 D-scale: undefined の groundwaterStorage をここで 0 埋めしない。
+    // 帯水層の初期化は seed と孔隙率を参照できる updateTileSoilMoisture 側の
+    // スピンアップ（成熟地形の初期充填）に委ねる。負値のクランプだけはここで行う。
+    if (tile.groundwaterStorage !== undefined && tile.groundwaterStorage < 0) {
       tile.groundwaterStorage = 0;
     }
     const hasLayers =
@@ -418,6 +427,25 @@ export function createInitialWorld(options: WorldOptions = {}): WorldState {
 
   ensureTileElevations({ seed, width, height, tiles });
   ensureTileTerrainLayers({ width, height, tiles });
+
+  // #25 D-scale: 成熟地形のスピンアップ。降水場の振動には複数日の乾期があり、
+  // 無水初期化だと帯水層が充填するまでの 2-3 日で勢力が渇水死する。世界は
+  // エージェント到着以前から存在するという前提で孔隙容量の 7 割を初期充填する。
+  // 厚いカラムほど深水・薄いカラムほど浅水になるため、初期の井戸立地は
+  // 薄い土壌へ偏る texture が自然に出る。
+  const worldRegionId = options.regionId ?? "origin";
+  const origin = regionGlobalCellOrigin(worldRegionId, width, height);
+  for (const tile of tiles) {
+    if (tile.terrain === "water") continue;
+    const thickness = Math.max(0, tile.soilThickness ?? 0);
+    if (thickness <= 0) {
+      tile.groundwaterStorage = 0;
+      continue;
+    }
+    const elevation = tile.elevation ?? 0;
+    const porosity = derivePorosity(seed, (origin?.x ?? 0) + tile.x, (origin?.y ?? 0) + tile.y, elevation);
+    tile.groundwaterStorage = porosity * thickness * 0.7;
+  }
 
   const initialEvent: WorldEvent = {
     id: "event-0-world-started",

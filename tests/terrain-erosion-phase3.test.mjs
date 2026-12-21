@@ -109,7 +109,8 @@ test("after erosion all tiles maintain bedrock + soil == elevation (1e-12)", () 
     const elev = tile.elevation ?? 0;
     assert.ok(Math.abs(bedrock + soil - elev) < 1e-12, `invariant at ${tile.x},${tile.y}`);
     assert.ok(soil >= -1e-12);
-    assert.ok(bedrock >= -1e-12);
+    // D-scale (#25): 厚いカラムでは bedrockElevation は負になりうる。不変条件は
+    // 代数和 bedrock+soil==elevation のみで、岩盤の非負性はもはや仮定しない。
   }
 });
 

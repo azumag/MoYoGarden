@@ -107,7 +107,7 @@ test("spring-fed propagation follows flowTo chain up to BASEFLOW_PROPAGATION_STE
   const { globalX, globalY } = getTileGlobalPosition(state, src);
   const conditions = sampleWorldConditions(state.seed, globalX, globalY);
   const porosity = derivePorosity(state.seed, globalX, globalY, conditions.elevation);
-  const maxStorage = Math.max(0, porosity * Math.max(0, (src.elevation ?? 0) - Math.max(0, src.bedrockElevation ?? 0)));
+  const maxStorage = Math.max(0, porosity * Math.max(0, src.soilThickness ?? 0));
   for (const c of chain) c.groundwaterStorage = 0;
   src.groundwaterStorage = maxStorage * 0.95;
 
@@ -138,7 +138,8 @@ test("baseflow observation excludes water, preserves rngState and terrain invari
   assert.equal(state.rngState, rngBefore);
   for (const t of landTiles(state)) {
     const e = t.elevation ?? 0;
-    const b = Math.max(0, t.bedrockElevation ?? 0);
+    // D-scale (#25): 岩盤は負になりうる。不変条件は生の値の代数和でのみ成立する。
+    const b = t.bedrockElevation ?? 0;
     const s = Math.max(0, t.soilThickness ?? 0);
     assert.ok(Math.abs(b + s - e) < 1e-12, `invariant at ${t.x},${t.y}`);
   }
@@ -151,9 +152,8 @@ function poreCap(state, t) {
   const { globalX, globalY } = getTileGlobalPosition(state, t);
   const conditions = sampleWorldConditions(state.seed, globalX, globalY);
   const porosity = derivePorosity(state.seed, globalX, globalY, conditions.elevation);
-  const surface = t.elevation ?? 0;
-  const bedrock = Math.max(0, t.bedrockElevation ?? 0);
-  return Math.max(0, porosity * Math.max(0, surface - bedrock));
+  // D-scale (#25): 帯水層容量は実カラム厚から取る（simulation.ts と同じ定義）。
+  return Math.max(0, porosity * Math.max(0, t.soilThickness ?? 0));
 }
 
 // Lateral-fed spring fixture (DSH canonical): upstream high storage + head gradient

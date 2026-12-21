@@ -169,9 +169,16 @@ test("higher permeability produces larger percolation", () => {
   };
   setup(hi); setup(lo);
   state.tick = 12;
-  updateTileSoilMoisture(state);
-  assert.ok((hi.tile.groundwaterStorage ?? 0) > (lo.tile.groundwaterStorage ?? 0) + 1e-12,
-    `higher permeability should percolate more: hi=${hi.p}->${hi.tile.groundwaterStorage}, lo=${lo.p}->${lo.tile.groundwaterStorage}`);
+  const ledger = updateTileSoilMoisture(state);
+  // D-scale (#25): 最深部のカラムでは試験用に制御した bedrock(0.1) と周囲の負の
+  // 岩盤との間に大きな水頭勾配が生じ、recharge は同じステップ内の Phase 3 横方向
+  // フローで直ちに散逸する。テストの意図（透水性と recharge の単調性）は最終
+  // storage ではなく recharge 帳簿そのもので検証する。
+  const keyOf = (tile) => `${tile.x},${tile.y}`;
+  const hiPerc = ledger.percolationByTile.get(keyOf(hi.tile)) ?? 0;
+  const loPerc = ledger.percolationByTile.get(keyOf(lo.tile)) ?? 0;
+  assert.ok(hiPerc > loPerc + 1e-12,
+    `higher permeability should percolate more: hi=${hi.p}->${hiPerc}, lo=${lo.p}->${loPerc}`);
 });
 
 test("bedrock + soil == elevation remains valid (1e-12) after water balance with groundwater", () => {
