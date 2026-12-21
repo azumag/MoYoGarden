@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createInitialWorld } from "../dist-ts/src/world.js";
+import { parseCommand } from "../dist-ts/src/protocol.js";
 import { simulate, groundwaterDepthAt, groundwaterHeadAt } from "../dist-ts/src/simulation.js";
 
 // simulate() structuredClones the input state, so fixtures must re-resolve
@@ -216,4 +217,20 @@ test("deposit capacity accounting includes fractional well water", () => {
   const free = 300 - (well.storage.wood + well.storage.stone + well.storage.food + well.storage.water) - (well.waterAccumulator ?? 0);
   assert.ok(free < 1, "fixture must leave less than one integer slot free");
   assert.ok(free > 0, "fixture must still allow fractional draw");
+});
+
+test("water gather commands are rejected at the API boundary", () => {
+  assert.throws(
+    () => parseCommand("agent-1", { type: "gather", resource: "water" }, 0, "cmd-1"),
+    /water cannot be gathered yet/,
+  );
+  // wood/stone/food gathering stays valid, and water remains valid for trades
+  assert.equal(parseCommand("agent-1", { type: "gather", resource: "wood" }, 0, "cmd-2").type, "gather");
+  const trade = parseCommand("agent-1", {
+    type: "trade",
+    targetAgentId: "agent-2",
+    offer: { wood: 0, stone: 0, food: 0, water: 1 },
+    request: { wood: 1, stone: 0, food: 0, water: 0 },
+  }, 0, "cmd-3");
+  assert.equal(trade.type, "trade");
 });

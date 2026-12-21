@@ -518,6 +518,13 @@ export function parseCommand(
       return { ...base, type, target: parsePosition(raw.target, "target") };
     case "gather": {
       const resource = enumValue(RESOURCE_KINDS, raw.resource, "resource");
+      // Water is a storable/tradable resource but has no gatherable source yet:
+      // deposits only ever generate as wood/stone/food, and surface-water or
+      // well collection is follow-up work. Accepting the command would queue a
+      // task that can only die as "no water known", so reject it at the boundary.
+      if (resource === "water") {
+        throw new Error("water cannot be gathered yet");
+      }
       if (raw.target === undefined) {
         return { ...base, type, resource };
       }
