@@ -72,13 +72,15 @@ function crowdedRouteFixture(population) {
 // Intentional model change — wells are observed active within 90 ticks.
 // Hash and rngState updated again for building-type/housing capacity (#24):
 // conception gating changes long-run demographic trajectories.
+// Hash and rngState updated again for surface water gathering (#25 slice 3):
+// water-scarce autonomy adds gather tasks and changes trajectories.
 // Hash and rngState updated again for the well deposit exclusion (Devin
 // Review #105): materials no longer enter well storage, so deposit routing
 // and inventory states diverge. Intentional behavior change.
 test("spatial routing preserves full seeded simulation state and PRNG progression", () => {
   for (const [seed, expectedHash, expectedRng] of [
-    [123456, "afc05444c1cd68b4a25d5413d42317d14742033eb312982cfca6766d3c6faf15", 2272057391],
-    [271828, "b8f01da78963e5e319991d1112cc117d2c67aa821b8191be842bdcdded420f74", 3501885010],
+    [123456, "8b5c3cb02266f8b625cc9b8178617c7917c7062c9e557bd9f96d911dd780e3e1", 3539253104],
+    [271828, "d74e7273f2cc8b0743a8195fa0bf0f6d8e868a57ebfa5b2b1f52abc203239bb6", 1174075549],
   ]) {
     let state = createInitialWorld({ seed, width: 40, height: 24 });
     for (let tick = 0; tick < 90; tick += 1) state = simulate(state).state;

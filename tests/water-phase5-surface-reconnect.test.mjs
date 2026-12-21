@@ -7,10 +7,11 @@ import {
   simulate,
   updateTileHydrology,
   updateTileSoilMoisture,
+  SURFACE_WATER_CAP,
 } from "../dist-ts/src/simulation.js";
 import { createInitialWorld, getTile, inBounds } from "../dist-ts/src/world.js";
 
-const SURFACE_WATER_CAP = 0.05;
+
 const WATER_BALANCE_INTERVAL = 12;
 
 function landWaterFixture(seed = 8801, opts = {}) {

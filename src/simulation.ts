@@ -84,7 +84,10 @@ const SPRING_DISCHARGE_COEFFICIENT = 0.15;
 // structure's fractional waterAccumulator over many ticks.
 const WELL_MAX_REACH_DEPTH = 0.1;
 const WELL_DRAW_COEFFICIENT = 0.5;
-const SURFACE_WATER_CAP = 0.8;
+// #25 slice 3: D-scale の地形スケールに整合させ 0.05 → 0.8 へ。
+// 河川の湛水深さは土壌水分より桁が大きく、cap 0.05 では全水系の平衡量が
+// 1.5 units に張り付き地表水採取が物理的に不可能だった（実測）。
+export const SURFACE_WATER_CAP = 0.8;
 const CAPILLARY_REACH = 0.03;
 const CAPILLARY_RATE = 0.02;
 const EROSION_SLOPE_SCALE = 0.18;
