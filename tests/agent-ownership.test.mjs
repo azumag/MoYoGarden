@@ -311,8 +311,8 @@ test("attach preserves autonomous trade only when its global target already owns
   const counterparty = advanced.agents.find((entry) => entry.id === tradeTarget.id);
   assert.ok(trader);
   assert.ok(counterparty);
-  assert.deepEqual(trader.inventory, { wood: 1, stone: 1, food: 0 });
-  assert.deepEqual(counterparty.inventory, { wood: 1, stone: 1, food: 0 });
+  assert.deepEqual(trader.inventory, { wood: 1, stone: 1, food: 0, water: 0 });
+  assert.deepEqual(counterparty.inventory, { wood: 1, stone: 1, food: 0, water: 0 });
   assert.equal(trader.task, undefined);
 });
 

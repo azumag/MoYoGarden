@@ -26,7 +26,8 @@ import {
 import { getTile } from "./world.js";
 
 const WATER_MOISTURE_RADIUS = 4;
-const HALO_ORGANIC_PROPAGULE_BONUS: Readonly<Record<Exclude<ResourceKind, "stone">, number>> = {
+type OrganicResourceKind = "wood" | "food";
+const HALO_ORGANIC_PROPAGULE_BONUS: Readonly<Record<OrganicResourceKind, number>> = {
   wood: 0.05,
   food: 0.04,
 };
@@ -330,7 +331,7 @@ function neighboringPropaguleInfluence(
  */
 function propaguleEstablishmentFactor(
   position: GridPosition,
-  resourceKind: Exclude<ResourceKind, "stone">,
+  resourceKind: OrganicResourceKind,
   environment?: HaloEnvironmentFrame,
 ): number {
   if (environment === undefined) return 1;
@@ -686,7 +687,9 @@ function resourceRegrowthChanceWithHaloLookup(
   waterGhosts?: readonly HexHaloTile[],
   environment?: HaloEnvironmentFrame,
 ): number {
-  if (tile.resource === undefined || tile.resource.kind === "stone") return 0.18;
+  // Water is not an organic deposit kind: moisture-driven regrowth applies only
+  // to wood/food, and stone/water fall back to the base chance.
+  if (tile.resource === undefined || tile.resource.kind === "stone" || tile.resource.kind === "water") return 0.18;
   const moisture = surfaceMoistureWithHaloLookup(
     state,
     tile,

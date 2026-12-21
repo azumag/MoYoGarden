@@ -102,5 +102,5 @@ test("housing pressure makes one autonomous builder start a resource-paid camp e
   assert.equal(camps.filter((structure) => structure.status === "building").length, 1);
   const startedFaction = started.factions.find((entry) => entry.id === faction.id);
   assert.ok(startedFaction);
-  assert.deepEqual(startedFaction.resources, { wood: 72, stone: 76, food: 80 });
+  assert.deepEqual(startedFaction.resources, { wood: 72, stone: 76, food: 80, water: 0 });
 });

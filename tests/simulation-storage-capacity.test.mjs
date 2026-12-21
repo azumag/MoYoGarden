@@ -77,7 +77,7 @@ test("deposit respects building capacity and reroutes excess cargo without loss"
   assert.equal(faction.resources.wood, 120);
   assert.deepEqual(
     first.events.find((event) => event.kind === "resources_deposited")?.data?.deposited,
-    { wood: 2, stone: 0, food: 0 },
+    { wood: 2, stone: 0, food: 0, water: 0 },
   );
 
   const second = simulate(first).state;

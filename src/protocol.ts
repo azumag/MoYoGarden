@@ -1,12 +1,12 @@
 import { hexGridDistance } from "./hex-grid.js";
 
-export const RESOURCE_KINDS = ["wood", "stone", "food"] as const;
+export const RESOURCE_KINDS = ["wood", "stone", "food", "water"] as const;
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 
 export const TERRAIN_KINDS = ["plain", "forest", "hill", "water"] as const;
 export type TerrainKind = (typeof TERRAIN_KINDS)[number];
 
-export const STRUCTURE_TYPES = ["camp", "storehouse", "market", "workshop"] as const;
+export const STRUCTURE_TYPES = ["camp", "storehouse", "market", "workshop", "well"] as const;
 export type StructureType = (typeof STRUCTURE_TYPES)[number];
 
 export const AGENT_ROLES = [
@@ -197,6 +197,11 @@ export interface Structure {
   progress: number;
   requiredProgress: number;
   storage: Inventory;
+  // Fractional drawn water not yet consolidated into the integer inventory.
+  // Kept outside `storage` so the inventory integer contract is preserved while
+  // groundwater draw rates stay continuous; water in transit here still counts
+  // toward the world water balance (it is neither ground nor inventory).
+  waterAccumulator?: number;
 }
 
 export type EventKind =
@@ -389,45 +394,51 @@ export const BUILD_RECIPES: Record<
   { cost: Inventory; work: number; workCapacity: number; storageCapacity: number }
 > = {
   camp: {
-    cost: { wood: 8, stone: 4, food: 0 },
+    cost: { wood: 8, stone: 4, food: 0, water: 0 },
     work: 6,
     workCapacity: 2,
     storageCapacity: 120,
   },
   storehouse: {
-    cost: { wood: 14, stone: 8, food: 0 },
+    cost: { wood: 14, stone: 8, food: 0, water: 0 },
     work: 9,
     workCapacity: 3,
     storageCapacity: 500,
   },
   market: {
-    cost: { wood: 12, stone: 10, food: 4 },
+    cost: { wood: 12, stone: 10, food: 4, water: 0 },
     work: 11,
     workCapacity: 3,
     storageCapacity: 250,
   },
   workshop: {
-    cost: { wood: 10, stone: 14, food: 2 },
+    cost: { wood: 10, stone: 14, food: 2, water: 0 },
     work: 13,
     workCapacity: 4,
     storageCapacity: 200,
   },
+  well: {
+    cost: { wood: 6, stone: 10, food: 0, water: 0 },
+    work: 8,
+    workCapacity: 2,
+    storageCapacity: 300,
+  },
 };
 
 export function emptyInventory(): Inventory {
-  return { wood: 0, stone: 0, food: 0 };
+  const inventory = {} as Record<ResourceKind, number>;
+  for (const kind of RESOURCE_KINDS) inventory[kind] = 0;
+  return inventory;
 }
 
 export function inventoryTotal(inventory: Inventory): number {
-  return RESOURCE_KINDS.reduce((sum, kind) => sum + inventory[kind], 0);
+  return RESOURCE_KINDS.reduce((sum, kind) => sum + (inventory[kind] ?? 0), 0);
 }
 
 export function cloneInventory(inventory: Inventory): Inventory {
-  return {
-    wood: inventory.wood,
-    stone: inventory.stone,
-    food: inventory.food,
-  };
+  const clone = {} as Record<ResourceKind, number>;
+  for (const kind of RESOURCE_KINDS) clone[kind] = inventory[kind] ?? 0;
+  return clone;
 }
 
 export function publicAgent(agent: Agent): PublicAgent {
