@@ -37,6 +37,28 @@ export function agentDemography(agent, state) {
   };
 }
 
+// #24: BUILD_RECIPES[*].housingCapacity の client 側投影。
+// 正本は src/protocol.ts で、tests/demography-ui.test.mjs が一致を検証する。
+export const STRUCTURE_HOUSING_CAPACITY = Object.freeze({
+  camp: 12,
+  storehouse: 2,
+  market: 4,
+  workshop: 2,
+  well: 0,
+});
+
+export function housingSummary(state) {
+  const structures = Array.isArray(state?.structures) ? state.structures : [];
+  let capacity = 0;
+  for (const structure of structures) {
+    if (structure?.status !== "active") continue;
+    capacity += STRUCTURE_HOUSING_CAPACITY[structure?.type] ?? 0;
+  }
+  if (capacity === 0) return "";
+  const population = Array.isArray(state?.agents) ? state.agents.length : 0;
+  return ` · 住居 ${population}/${capacity}`;
+}
+
 export function populationComposition(state) {
   const counts = { infant: 0, juvenile: 0, adult: 0, elder: 0 };
   let pregnant = 0;
@@ -45,5 +67,5 @@ export function populationComposition(state) {
     counts[lifeStage(agent)] += 1;
     if (agent?.pregnancy && Number.isSafeInteger(agent.pregnancy.dueAtTick)) pregnant += 1;
   }
-  return `乳児 ${counts.infant} · 若年 ${counts.juvenile} · 成人 ${counts.adult} · 高齢 ${counts.elder} · 妊娠 ${pregnant}`;
+  return `乳児 ${counts.infant} · 若年 ${counts.juvenile} · 成人 ${counts.adult} · 高齢 ${counts.elder} · 妊娠 ${pregnant}${housingSummary(state)}`;
 }
