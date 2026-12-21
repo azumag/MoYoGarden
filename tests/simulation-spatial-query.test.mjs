@@ -66,10 +66,14 @@ function crowdedRouteFixture(population) {
 // is part of the state. PRNG progression is intentionally unchanged.
 // Hash updated for the water resource kind (#25 backlog): inventories carry a
 // water key; rngState progression verified unchanged (3370508769/1241391839).
+// Hash and rngState updated for lethal water consumption + autonomous well
+// building (#25 backlog slice 2): builders now plan wells before other
+// structures, so seeded runs diverge in both state and random progression.
+// Intentional model change — wells are observed active within 90 ticks.
 test("spatial routing preserves full seeded simulation state and PRNG progression", () => {
   for (const [seed, expectedHash, expectedRng] of [
-    [123456, "1c1a087fdcabd6094b90a34d006c230ee2b70aada8c65d330c4b707c544e767a", 3370508769],
-    [271828, "be35005d410aee52f17f927b84919ed90d6571a052a39656bfaa3073ba77cad5", 1241391839],
+    [123456, "875f69a302b838c98c393edecb18864580ac7db97551ad0d46e5031c9556dce1", 3938818812],
+    [271828, "222997e43ab2e7b295c89bb890b94b27b4a39301246bfd4f0179a9cfd544c372", 2144142408],
   ]) {
     let state = createInitialWorld({ seed, width: 40, height: 24 });
     for (let tick = 0; tick < 90; tick += 1) state = simulate(state).state;

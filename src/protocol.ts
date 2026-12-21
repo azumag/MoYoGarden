@@ -223,7 +223,7 @@ export type EventKind =
   | "autonomy_changed"
   | "goal_changed";
 
-export type AgentDeathCause = "natural_lifespan" | "basal_food_deficit" | "starvation";
+export type AgentDeathCause = "natural_lifespan" | "basal_food_deficit" | "basal_water_deficit" | "starvation";
 
 // Pregnancy loss is recorded on the gestational parent rather than on a fetus
 // agent (none exists before birth). `outcome` is the classification entry point;

@@ -23,6 +23,12 @@ export const POPULATION_MAINTENANCE_INTERVAL_TICKS = POPULATION_DAY_TICKS / 2;
 // surface moisture and the number of renewable food deposits.
 export const POPULATION_BASAL_FOOD_INTERVAL_TICKS = POPULATION_DAY_TICKS;
 const POPULATION_BASAL_FOOD_COST = 1;
+// Water metabolism mirrors food exactly (owner decision 2026-12-21: lethal,
+// same hp reduction and death path as food). Both are independent survival
+// needs — a day scarce in both costs both.
+const POPULATION_BASAL_WATER_COST = 1;
+const POPULATION_BASAL_DEHYDRATION_ENERGY_COST = 8;
+const POPULATION_BASAL_DEHYDRATION_HEALTH_COST = 1;
 const POPULATION_BASAL_HUNGER_ENERGY_COST = 8;
 const POPULATION_BASAL_HUNGER_HEALTH_COST = 1;
 const POPULATION_PREGNANCY_FOOD_COST = 1;
@@ -181,6 +187,26 @@ function consumeStoredFood(state: WorldState, factionId: string, amount: number)
   for (const structure of storages) {
     const taken = Math.min(remaining, structure.storage.food);
     structure.storage.food -= taken;
+    remaining -= taken;
+    if (remaining === 0) break;
+  }
+  return true;
+}
+
+function consumeStoredWater(state: WorldState, factionId: string, amount: number): boolean {
+  const faction = getFaction(state, factionId);
+  if (faction === undefined || (faction.resources.water ?? 0) < amount) return false;
+  const storages = activeFactionStructures(state, factionId)
+    .filter((structure) => (structure.storage.water ?? 0) > 0)
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const storedWater = storages.reduce((sum, structure) => sum + (structure.storage.water ?? 0), 0);
+  if (storedWater < amount) return false;
+
+  faction.resources.water = (faction.resources.water ?? 0) - amount;
+  let remaining = amount;
+  for (const structure of storages) {
+    const taken = Math.min(remaining, structure.storage.water ?? 0);
+    structure.storage.water = (structure.storage.water ?? 0) - taken;
     remaining -= taken;
     if (remaining === 0) break;
   }
@@ -436,6 +462,7 @@ export function applyPopulationMaintenance(state: WorldState): void {
   // birth date. Rotate the deterministic allocation order by simulation day so
   // a persistent shortage is shared over time instead of always starving the
   // lexicographically-last residents.
+  const basalDeathCauseByAgent = new Map<string, "basal_food_deficit" | "basal_water_deficit">();
   if (state.tick % POPULATION_BASAL_FOOD_INTERVAL_TICKS === 0) {
     const living = agents.filter((agent) => agent.hp > 0);
     const offset = living.length === 0
@@ -451,11 +478,26 @@ export function applyPopulationMaintenance(state: WorldState): void {
         if (agent.status === "starving; basal food deficit") {
           agent.status = "recovering from food scarcity";
         }
-        continue;
+      } else {
+        agent.energy = Math.max(0, agent.energy - POPULATION_BASAL_HUNGER_ENERGY_COST);
+        const hpBefore = agent.hp;
+        agent.hp = Math.max(0, agent.hp - POPULATION_BASAL_HUNGER_HEALTH_COST);
+        if (agent.hp > 0) agent.status = "starving; basal food deficit";
+        if (hpBefore > 0 && agent.hp <= 0) basalDeathCauseByAgent.set(agent.id, "basal_food_deficit");
       }
-      agent.energy = Math.max(0, agent.energy - POPULATION_BASAL_HUNGER_ENERGY_COST);
-      agent.hp = Math.max(0, agent.hp - POPULATION_BASAL_HUNGER_HEALTH_COST);
-      if (agent.hp > 0) agent.status = "starving; basal food deficit";
+      if (agent.hp <= 0) continue;
+      const hydrated = consumeStoredWater(state, agent.factionId, POPULATION_BASAL_WATER_COST);
+      if (hydrated) {
+        if (agent.status === "dehydrated; basal water deficit") {
+          agent.status = "recovering from water scarcity";
+        }
+      } else {
+        agent.energy = Math.max(0, agent.energy - POPULATION_BASAL_DEHYDRATION_ENERGY_COST);
+        const hpBefore = agent.hp;
+        agent.hp = Math.max(0, agent.hp - POPULATION_BASAL_DEHYDRATION_HEALTH_COST);
+        if (agent.hp > 0) agent.status = "dehydrated; basal water deficit";
+        if (hpBefore > 0 && agent.hp <= 0) basalDeathCauseByAgent.set(agent.id, "basal_water_deficit");
+      }
     }
   }
   for (const agent of agents) {
@@ -536,11 +578,14 @@ export function applyPopulationMaintenance(state: WorldState): void {
   // happens to notice them.
   for (const agent of state.agents) {
     if (agent.hp <= 0) {
+      const cause = basalDeathCauseByAgent.get(agent.id) ?? "basal_food_deficit";
       recordAgentDeath(
         state,
         agent,
-        "basal_food_deficit",
-        `${agent.name} died from food deficit`,
+        cause,
+        cause === "basal_water_deficit"
+          ? `${agent.name} died from water deficit`
+          : `${agent.name} died from food deficit`,
       );
     }
   }

@@ -145,6 +145,17 @@ test("dead agents do not bias autonomous build congestion", () => {
     requiredProgress: 6,
     storage: { wood: 0, stone: 0, food: 0 },
   }];
+  state.structures.push({
+    id: "prebuilt-well",
+    factionId: builder.factionId,
+    type: "well",
+    position: { x: 0, y: 0 },
+    status: "active",
+    progress: 8,
+    requiredProgress: 8,
+    storage: { wood: 0, stone: 0, food: 0 },
+  });
+
   for (const tile of state.tiles) {
     if (tile.terrain === "water") continue;
     tile.resource = { kind: "food", amount: 1, maxAmount: 1 };

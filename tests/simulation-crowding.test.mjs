@@ -267,6 +267,17 @@ test("autonomous builder prefers the less crowded build hex when distance is tie
     requiredProgress: 6,
     storage: { wood: 0, stone: 0, food: 0 },
   }];
+  state.structures.push({
+    id: "prebuilt-well",
+    factionId: builder.factionId,
+    type: "well",
+    position: { x: 0, y: 0 },
+    status: "active",
+    progress: 8,
+    requiredProgress: 8,
+    storage: { wood: 0, stone: 0, food: 0 },
+  });
+
 
   for (const tile of state.tiles) {
     if (tile.terrain === "water") continue;
