@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { agentDemography, populationComposition } from "../public/client/demography-ui.js";
+import { agentDemography, housingSummary, populationComposition, STRUCTURE_HOUSING_CAPACITY } from "../public/client/demography-ui.js";
+import { BUILD_RECIPES } from "../dist-ts/src/protocol.js";
 
 const founder = {
   id: "founder", name: "Founder", factionId: "f", role: "farmer",
@@ -51,4 +52,28 @@ test("browser DOM keeps demographic observability wired to stable ids", async ()
   }
   assert.match(app, /agentDemography\(agent, state\)/);
   assert.match(app, /populationComposition\(state\)/);
+});
+
+test("client housing capacity table stays in sync with BUILD_RECIPES", () => {
+  for (const [type, recipe] of Object.entries(BUILD_RECIPES)) {
+    assert.equal(STRUCTURE_HOUSING_CAPACITY[type], recipe.housingCapacity, `housing capacity mismatch for ${type}`);
+  }
+  for (const type of Object.keys(STRUCTURE_HOUSING_CAPACITY)) {
+    assert.ok(type in BUILD_RECIPES, `unknown structure type in client table: ${type}`);
+  }
+});
+
+test("housing summary reports population against active capacity and hides when no housing exists", () => {
+  assert.equal(housingSummary(state), "");
+  const housed = {
+    ...state,
+    structures: [
+      { type: "camp", status: "active" },
+      { type: "market", status: "active" },
+      { type: "storehouse", status: "building" },
+      { type: "well", status: "active" },
+    ],
+  };
+  assert.equal(housingSummary(housed), " · 住居 5/16");
+  assert.match(populationComposition(housed), /妊娠 1 · 住居 5\/16$/);
 });
