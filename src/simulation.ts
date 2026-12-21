@@ -142,7 +142,7 @@ export function getTileGlobalPosition(
   };
 }
 
-function soilMoistureCapacityFrom(porosity: number, soilThickness: number): number {
+export function soilMoistureCapacityFrom(porosity: number, soilThickness: number): number {
   return Math.max(0.01, Math.min(0.5, porosity * (0.6 + soilThickness * 1.8)));
 }
 

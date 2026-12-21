@@ -2,6 +2,7 @@ import { HEX_GRID_STEPS } from "./hex-grid.js";
 import type { Tile, WorldState } from "./protocol.js";
 import { regionGlobalCellOrigin } from "./region-topology.js";
 import { derivePorosity, sampleWorldConditions } from "./world-scale.js";
+import { soilMoistureCapacityFrom } from "./simulation.js";
 import { getTile, inBounds } from "./world.js";
 
 export type LandformKind = "floodplain" | "alluvialFan" | "delta" | "riverIncision";
@@ -301,4 +302,93 @@ export function observeBaseflowAt(state: BaseflowState, tile: Tile): BaseflowObs
   }
   const map = observeBaseflowMap(state);
   return map.get(`${tile.x},${tile.y}`) ?? { source: false, springFed: false, groundwaterFillRatio: 0 };
+}
+
+// #25 backlog: waterSecurityAt / wetland composite observation (7a pattern —
+// derived, non-persistent, deterministic, read-only, no rngState consumption).
+// Initial equal-weight synthesis; weights are documented as reviewable balance
+// constants, not as validated truth. Persistence over time ("持続的") is for
+// consumers to integrate from repeated snapshots — these functions only derive
+// the current tick.
+
+export interface WaterSecurityObservation {
+  /** Equal-weight mean of the three components, 0..1. */
+  security: number;
+  /** soilMoisture / soilMoistureCapacity, 0..1. */
+  soilMoistureFill: number;
+  /** groundwaterStorage / maxStorage, 0..1 (same ratio as baseflow observation). */
+  groundwaterFill: number;
+  /** 1 at a spring source, linearly decaying per downstream flowTo step, 0 when not spring-fed. */
+  baseflowProximity: number;
+}
+
+export interface WetlandObservation {
+  /** groundwaterFill >= BASEFLOW_SOURCE_THRESHOLD (near-capacity aquifer). */
+  nearCapacityGroundwater: boolean;
+  /** soilMoistureFill >= BASEFLOW_SOURCE_THRESHOLD (saturated soil). */
+  saturatedSoil: boolean;
+  /** both conditions hold at this tick. */
+  wetland: boolean;
+  groundwaterFill: number;
+  soilMoistureFill: number;
+}
+
+function soilMoistureFillRatio(state: BaseflowState, tile: Tile): number {
+  const { globalX, globalY } = tileGlobalPos(state, tile);
+  const conditions = sampleWorldConditions(state.seed, globalX, globalY);
+  const porosity = derivePorosity(state.seed, globalX, globalY, conditions.elevation);
+  const capacity = soilMoistureCapacityFrom(porosity, tile.soilThickness ?? 0.01);
+  if (capacity <= EPS) return 0;
+  return clamp01(Math.max(0, tile.soilMoisture ?? 0) / capacity);
+}
+
+function baseflowProximityOf(obs: BaseflowObservation): number {
+  if (!obs.springFed) return 0;
+  const steps = obs.stepsFromSource ?? BASEFLOW_PROPAGATION_STEPS;
+  return clamp01((BASEFLOW_PROPAGATION_STEPS + 1 - steps) / (BASEFLOW_PROPAGATION_STEPS + 1));
+}
+
+export function observeWaterSecurityMap(state: BaseflowState): Map<string, WaterSecurityObservation> {
+  const result = new Map<string, WaterSecurityObservation>();
+  const baseflow = observeBaseflowMap(state);
+  for (const tile of state.tiles) {
+    const key = `${tile.x},${tile.y}`;
+    if (tile.terrain === "water" || !inBounds(state, tile)) {
+      result.set(key, { security: 0, soilMoistureFill: 0, groundwaterFill: 0, baseflowProximity: 0 });
+      continue;
+    }
+    const bf = baseflow.get(key);
+    const soilMoistureFill = soilMoistureFillRatio(state, tile);
+    const groundwaterFill = bf?.groundwaterFillRatio ?? 0;
+    const baseflowProximity = baseflowProximityOf(bf ?? { source: false, springFed: false, groundwaterFillRatio: 0 });
+    const security = (soilMoistureFill + groundwaterFill + baseflowProximity) / 3;
+    result.set(key, { security, soilMoistureFill, groundwaterFill, baseflowProximity });
+  }
+  return result;
+}
+
+export function waterSecurityAt(state: BaseflowState, tile: Tile): WaterSecurityObservation {
+  if (tile.terrain === "water" || !inBounds(state, tile)) {
+    return { security: 0, soilMoistureFill: 0, groundwaterFill: 0, baseflowProximity: 0 };
+  }
+  const map = observeWaterSecurityMap(state);
+  return map.get(`${tile.x},${tile.y}`) ?? { security: 0, soilMoistureFill: 0, groundwaterFill: 0, baseflowProximity: 0 };
+}
+
+export function wetlandAt(state: BaseflowState, tile: Tile): WetlandObservation {
+  if (tile.terrain === "water" || !inBounds(state, tile)) {
+    return { nearCapacityGroundwater: false, saturatedSoil: false, wetland: false, groundwaterFill: 0, soilMoistureFill: 0 };
+  }
+  const bf = observeBaseflowAt(state, tile);
+  const groundwaterFill = bf.groundwaterFillRatio;
+  const soilMoistureFill = soilMoistureFillRatio(state, tile);
+  const nearCapacityGroundwater = groundwaterFill >= BASEFLOW_SOURCE_THRESHOLD;
+  const saturatedSoil = soilMoistureFill >= BASEFLOW_SOURCE_THRESHOLD;
+  return {
+    nearCapacityGroundwater,
+    saturatedSoil,
+    wetland: nearCapacityGroundwater && saturatedSoil,
+    groundwaterFill,
+    soilMoistureFill,
+  };
 }
