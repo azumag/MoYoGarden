@@ -438,7 +438,9 @@ export class RegionDurableObject extends MoveRegionDurableObject {
       if (structure.status !== "active") continue;
       activeStructures[structure.type] += 1;
       const storageCapacity = BUILD_RECIPES[structure.type].storageCapacity;
-      const headroom = Math.max(
+      // Wells are reserved for drawn water: their headroom cannot receive
+      // deposited cargo and must not count toward unload capacity.
+      const headroom = structure.type === "well" ? 0 : Math.max(
         0,
         storageCapacity - inventoryTotal(structure.storage),
       );
