@@ -2129,7 +2129,10 @@ function executeDeposit(
     storageCapacityLeft(structure),
   );
   for (const kind of RESOURCE_KINDS) {
-    const amount = Math.min(agent.inventory[kind] ?? 0, remainingCapacity);
+    // Resources are integer mass: fractional free space (a well holding
+    // fractional drawn water) cannot admit fractional amounts of wood, stone,
+    // food, or water, so only whole units that fit may move.
+    const amount = Math.min(agent.inventory[kind] ?? 0, Math.floor(remainingCapacity));
     if (amount <= 0) continue;
     faction.resources[kind] = (faction.resources[kind] ?? 0) + amount;
     structure.storage[kind] = (structure.storage[kind] ?? 0) + amount;

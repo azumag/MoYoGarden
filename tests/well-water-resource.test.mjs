@@ -234,3 +234,37 @@ test("water gather commands are rejected at the API boundary", () => {
   }, 0, "cmd-3");
   assert.equal(trade.type, "trade");
 });
+
+test("deposits never move fractional amounts into integer ledgers", () => {
+  const fixture = worldWithWell();
+  const well = wellOf(fixture);
+  well.storage.wood = 299;
+  well.waterAccumulator = 0.9; // only 0.1 free slots — nothing integer fits
+  fixture.agents.push({
+    id: "agent-depositor",
+    name: "depositor",
+    factionId: fixture.factions[0].id,
+    role: "woodcutter",
+    position: { x: well.position.x, y: well.position.y },
+    hp: 50,
+    energy: 90,
+    inventory: { wood: 4, stone: 0, food: 0, water: 0 },
+    capacity: 10,
+    autonomy: false,
+    status: "working",
+    socialMemory: [],
+    task: {
+      type: "deposit",
+      structureId: "well-1",
+      source: "external",
+      issuedAtTick: 0,
+    },
+  });
+  const next = simulate(fixture).state;
+  const agent = next.agents.find((a) => a.id === "agent-depositor");
+  const nextWell = next.structures.find((s) => s.id === "well-1");
+  assert.equal(agent.inventory.wood, 4, "fractional free space must not admit integer deposits");
+  assert.equal(nextWell.storage.wood, 299);
+  assert.ok(Number.isInteger(nextWell.storage.wood), "structure storage stays integer");
+  assert.ok(Number.isInteger(agent.inventory.wood), "agent inventory stays integer");
+});
