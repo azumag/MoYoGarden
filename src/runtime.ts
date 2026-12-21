@@ -983,6 +983,7 @@ export class WorldRuntime {
     receipts: readonly CommandReceipt[];
     births: number;
     deaths: number;
+    deathCauses: Record<string, number>;
   } {
     const commands = this.#pendingCommands;
     this.#pendingCommands = [];
@@ -1004,26 +1005,35 @@ export class WorldRuntime {
     applyDemography(result.state);
     applySocialInteractions(result.state);
     const births = result.state.agents.filter((agent) => agent.birthTick === result.state.tick).length;
-    const deaths = result.state.events.filter(
-      (event) => event.kind === "agent_died" && event.tick === result.state.tick,
-    ).length;
+    const deathCauses: Record<string, number> = {};
+    let deaths = 0;
+    for (const event of result.state.events) {
+      if (event.kind !== "agent_died" || event.tick !== result.state.tick) continue;
+      deaths += 1;
+      const cause = typeof event.data?.cause === "string" ? event.data.cause : "unknown";
+      deathCauses[cause] = (deathCauses[cause] ?? 0) + 1;
+    }
     result.state.events = result.state.events.slice(-this.#simulationConfig.eventLimit);
     this.#state = result.state;
     const snapshot = this.snapshot();
     for (const listener of this.#listeners) listener(snapshot, result.receipts);
-    return { state: snapshot, receipts: result.receipts, births, deaths };
+    return { state: snapshot, receipts: result.receipts, births, deaths, deathCauses };
   }
 
-  tickMany(count: number): { state: WorldState; births: number; deaths: number } {
+  tickMany(count: number): { state: WorldState; births: number; deaths: number; deathCauses: Record<string, number> } {
     const safeCount = Math.max(1, Math.min(2_000, Math.floor(count)));
     let births = 0;
     let deaths = 0;
+    const deathCauses: Record<string, number> = {};
     for (let index = 0; index < safeCount; index += 1) {
       const result = this.tick();
       births += result.births;
       deaths += result.deaths;
+      for (const [cause, count2] of Object.entries(result.deathCauses)) {
+        deathCauses[cause] = (deathCauses[cause] ?? 0) + count2;
+      }
     }
-    return { state: this.snapshot(), births, deaths };
+    return { state: this.snapshot(), births, deaths, deathCauses };
   }
 
   reset(seed = this.#state.seed): WorldState {
