@@ -1661,9 +1661,15 @@ function buildCongestionIndex(state: Pick<WorldState, "agents">): Map<string, nu
 }
 
 function storageCapacityLeft(structure: Structure): number {
+  // Fractional drawn water waiting for integer consolidation is physically
+  // inside the structure already, so it counts against capacity exactly like
+  // inventoried stock. Without this the last capacity slot of a well could
+  // never fill and deposits could overfill past capacity.
   return Math.max(
     0,
-    BUILD_RECIPES[structure.type].storageCapacity - inventoryTotal(structure.storage),
+    BUILD_RECIPES[structure.type].storageCapacity
+      - inventoryTotal(structure.storage)
+      - (structure.waterAccumulator ?? 0),
   );
 }
 
@@ -2494,16 +2500,18 @@ function produceWellWater(state: WorldState): void {
     const bedrock = Math.max(0, tile.bedrockElevation ?? 0);
     const saturatedThickness = Math.max(0, head - bedrock);
     if (saturatedThickness <= 0) continue;
-    const capacity = BUILD_RECIPES.well.storageCapacity;
-    const capacityLeft = Math.max(0, capacity - inventoryTotal(well.storage) - (well.waterAccumulator ?? 0));
-    if (capacityLeft < 1) continue;
+    const capacityLeft = storageCapacityLeft(well);
+    if (capacityLeft <= 0) continue;
     const draw = Math.min(storage, saturatedThickness * WELL_DRAW_COEFFICIENT, capacityLeft);
     if (draw <= 0) continue;
     tile.groundwaterStorage = storage - draw;
     const accumulator = (well.waterAccumulator ?? 0) + draw;
     const whole = Math.floor(accumulator);
     if (whole >= 1) {
-      const room = Math.max(0, capacity - inventoryTotal(well.storage));
+      // Consolidation is capacity-neutral: the accumulator already counts
+      // against capacity, so whole units always convert. The room floor only
+      // guards legacy states whose invariant was already broken.
+      const room = Math.max(0, BUILD_RECIPES.well.storageCapacity - inventoryTotal(well.storage));
       const moved = Math.min(whole, room);
       well.storage.water += moved;
       // The faction ledger is an aggregate view over stored stock, so produced
