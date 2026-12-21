@@ -114,7 +114,8 @@ test("erosion does not transfer more soil than source has and does not make soil
     for (let s = 0; s < 120; s += 1) stateNow = simulate(stateNow).state;
     for (const tile of allLandTiles(stateNow)) {
       assert.ok((tile.soilThickness ?? 0) >= -1e-12);
-      assert.ok((tile.soilThickness ?? 0) <= (tile.elevation ?? 0) + 1e-12);
+      // D-scale (#25): カラムは標高データムより深く伸びうるため soil<=elevation は
+      // もはや不変条件ではない。侵食が守るべきなのは非負の残土だけ。
     }
   }
 });

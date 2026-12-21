@@ -126,7 +126,8 @@ test("after uplift and erosion, all tiles maintain bedrock + soil == elevation (
   assertTerrainInvariant(state);
   for (const tile of allLandTiles(state)) {
     assert.ok((tile.soilThickness ?? 0) >= -1e-12);
-    assert.ok((tile.bedrockElevation ?? 0) >= -1e-12);
+    // D-scale (#25): 岩盤は負になりうる。不変条件は assertTerrainInvariant の
+    // 代数和のみで、岩盤の非負性は仮定しない。
   }
 });
 

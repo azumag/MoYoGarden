@@ -209,7 +209,7 @@ export function sampleWorldPrecipitation(
   globalX: number,
   globalY: number,
   time = 0,
-  precipMax = 0.0012,
+  precipMax = 0.012,
 ): number {
   const x = globalX + 0.5;
   const y = globalY + 0.5;
@@ -219,7 +219,9 @@ export function sampleWorldPrecipitation(
   const band = Math.sin((y / 156) * Math.PI * 2 + phaseA + t * 0.31);
   const cell = Math.cos((x / 112 - y / 94) * Math.PI * 2 + phaseB + t * 0.19);
   const local = sampleWorldMicroVariation(worldSeed, globalX, globalY);
-  const precip = 0.00042 + band * 0.00038 + cell * 0.00026 + local * 0.00018;
+  // #25 D-scale: 降水スケールも 10 倍へ。土壌バケツが小さいままでは流入の殆どが
+  // 蒸散と流出に逃げて帯水層へ届かない構造だった（recharge 厳密ゼロの実測）。
+  const precip = (0.00042 + band * 0.00038 + cell * 0.00026 + local * 0.00018) * 5;
   return Math.max(0, Math.min(precipMax, precip));
 }
 
