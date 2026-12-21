@@ -1678,8 +1678,12 @@ function nearestDepositStructure(
   factionId: string,
   position: GridPosition,
 ): Structure | undefined {
+  // Resources move in integer units, so a structure with only fractional free
+  // space (a well holding fractional drawn water) cannot receive anything.
+  // Treating it as a candidate would trap depositors in a reselection loop:
+  // they would pick it forever while a farther storehouse sits usable.
   const candidates = activeFactionStructures(state, factionId)
-    .filter((structure) => storageCapacityLeft(structure) > 0);
+    .filter((structure) => storageCapacityLeft(structure) >= 1);
   const congestion = depositCongestionIndex(state, candidates);
   return candidates
     .sort((a, b) => {
@@ -1806,7 +1810,7 @@ function autonomyTask(state: WorldState, agent: Agent): AgentTask | undefined {
   const base = { source: "autonomy" as const, issuedAtTick };
   const structures = activeFactionStructures(state, agent.factionId);
   const inventoryAmount = inventoryTotal(agent.inventory);
-  const hasAvailableStorage = structures.some((structure) => storageCapacityLeft(structure) > 0);
+  const hasAvailableStorage = structures.some((structure) => storageCapacityLeft(structure) >= 1);
 
   if (
     structures.length > 0 &&
@@ -1988,7 +1992,7 @@ function rebalanceAutonomousDepositTarget(
     return structure;
   }
   const candidates = activeFactionStructures(state, agent.factionId)
-    .filter((candidate) => storageCapacityLeft(candidate) > 0);
+    .filter((candidate) => storageCapacityLeft(candidate) >= 1);
   const congestion = depositCongestionIndex(state, candidates);
   if ((congestion.get(structure.id) ?? 0) < DEPOSIT_CROWDING_THRESHOLD) return structure;
 

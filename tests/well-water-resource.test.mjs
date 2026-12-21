@@ -268,3 +268,52 @@ test("deposits never move fractional amounts into integer ledgers", () => {
   assert.ok(Number.isInteger(nextWell.storage.wood), "structure storage stays integer");
   assert.ok(Number.isInteger(agent.inventory.wood), "agent inventory stays integer");
 });
+
+test("depositors skip a fractionally-full well for a storehouse with real space", () => {
+  const fixture = worldWithWell();
+  const well = wellOf(fixture);
+  well.storage.wood = 299;
+  well.waterAccumulator = 0.9; // fractional-only free space
+  const far = { x: well.position.x + 4, y: well.position.y };
+  fixture.structures.push({
+    id: "storehouse-1",
+    factionId: fixture.factions[0].id,
+    type: "storehouse",
+    position: far,
+    status: "active",
+    progress: 9,
+    requiredProgress: 9,
+    storage: { wood: 0, stone: 0, food: 0, water: 0 },
+  });
+  fixture.agents.push({
+    id: "agent-depositor",
+    name: "depositor",
+    factionId: fixture.factions[0].id,
+    role: "woodcutter",
+    position: { x: well.position.x, y: well.position.y },
+    hp: 50,
+    energy: 90,
+    inventory: { wood: 4, stone: 0, food: 0, water: 0 },
+    capacity: 10,
+    autonomy: true,
+    status: "working",
+    socialMemory: [],
+    task: {
+      type: "deposit",
+      source: "autonomy",
+      issuedAtTick: 0,
+    },
+  });
+  let state = fixture;
+  for (let i = 0; i < 30; i += 1) {
+    state = simulate(state).state;
+    const agent = state.agents.find((a) => a.id === "agent-depositor");
+    if ((agent.inventory.wood ?? 0) < 4) break;
+  }
+  const agent = state.agents.find((a) => a.id === "agent-depositor");
+  const storehouse = state.structures.find((s) => s.id === "storehouse-1");
+  const finalWell = state.structures.find((s) => s.id === "well-1");
+  assert.ok((agent.inventory.wood ?? 0) < 4, "depositor never unloaded into any structure");
+  assert.ok(storehouse.storage.wood > 0, "storehouse received the wood");
+  assert.equal(finalWell.storage.wood, 299, "fractionally-full well received nothing");
+});
