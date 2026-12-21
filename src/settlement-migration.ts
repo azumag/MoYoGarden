@@ -18,7 +18,8 @@ import {
   type ResourceKind,
   type WorldState,
 } from "./protocol.js";
-import { hexDistance, regionAxialCoordinate } from "./region-topology.js";
+import { hexDistance, regionAxialCoordinate, regionGlobalCellOrigin } from "./region-topology.js";
+import { deriveHydraulicHead, derivePorosity, sampleWorldConditions } from "./world-scale.js";
 import { activeFactionStructures, getAgent, getFaction, isPassable } from "./world.js";
 
 const RESIDENT_CAPACITY_PER_CAMP = 6;
@@ -428,9 +429,14 @@ function pathogenReservoirSample(tile: HexHaloTile["tile"]): number | undefined 
   return Math.max(0, Math.min(1, value));
 }
 
+// #25 backlog: settlement scorer uses the canonical accessor math (real derived
+// porosity + deriveHydraulicHead) instead of the fixed assumedPorosity=0.3
+// halo approximation. `porosity` is resolved by the caller, which owns the
+// regionId/position context needed for global coordinates.
 function addSettlementSupportTile(
   support: SettlementNeighborSupport,
   tile: HexHaloTile["tile"],
+  porosity: number,
 ): void {
   if (tile.terrain === "water") {
     support.waterCells += 1;
@@ -451,14 +457,14 @@ function addSettlementSupportTile(
     support.pathogenReservoirTotal += pathogenReservoir;
     support.pathogenReservoirSamples += 1;
   }
-  // groundwater proximity (Phase 7): shallow groundwater preferred, bounded term
-  // Uses fixed assumed porosity for halo-tile approximation (no global coords context here).
+  // groundwater proximity (Phase 7): shallow groundwater preferred, bounded term.
+  // Canonical accessor math: deriveHydraulicHead (unclamped — head above surface
+  // means artesian pressure) with the caller-resolved real porosity.
   const storage = Math.max(0, (tile as any).groundwaterStorage ?? 0);
   const bedrock = Math.max(0, (tile as any).bedrockElevation ?? 0);
   const soil = Math.max(0, (tile as any).soilThickness ?? 0);
   const surface = Number.isFinite((tile as any).elevation ?? Number.NaN) ? ((tile as any).elevation ?? (bedrock + soil)) : (bedrock + soil);
-  const assumedPorosity = 0.3;
-  const head = bedrock + Math.min(storage / Math.max(1e-6, assumedPorosity), Math.max(0, surface - bedrock));
+  const head = deriveHydraulicHead(bedrock, soil, storage, porosity);
   const depth = Math.max(0, surface - head);
   const proximity = Math.max(0, Math.min(1, 1 - depth / 0.2)); // bounded [0,1], shallow = higher
   support.groundwaterProximityTotal += proximity;
@@ -572,8 +578,27 @@ function applyRegionCampSummary(
     + summary.activeStructures.workshop;
 }
 
+export interface SettlementGeoContext {
+  seed: number;
+  width: number;
+  height: number;
+}
+
+export function settlementTilePorosity(
+  geo: SettlementGeoContext,
+  regionId: string,
+  position: GridPosition,
+): number {
+  const origin = regionGlobalCellOrigin(regionId, geo.width, geo.height);
+  const globalX = (origin?.x ?? 0) + position.x;
+  const globalY = (origin?.y ?? 0) + position.y;
+  const conditions = sampleWorldConditions(geo.seed, globalX, globalY);
+  return derivePorosity(geo.seed, globalX, globalY, conditions.elevation);
+}
+
 function settlementNeighborSupports(
   halo: readonly HexHaloTile[],
+  geo: SettlementGeoContext,
 ): Map<string, SettlementNeighborSupport> {
   const supportByRegion = new Map<string, SettlementNeighborSupport>();
   const resourceSummaryByRegion = new Map<
@@ -630,7 +655,11 @@ function settlementNeighborSupports(
       support = emptySettlementNeighborSupport();
       supportByRegion.set(entry.neighborRegionId, support);
     }
-    addSettlementSupportTile(support, entry.tile);
+    addSettlementSupportTile(
+      support,
+      entry.tile,
+      settlementTilePorosity(geo, entry.neighborRegionId, entry.neighborPosition),
+    );
   }
   for (const [regionId, summary] of resourceSummaryByRegion) {
     if (inconsistentResourceSummaryRegions.has(regionId)) continue;
@@ -652,9 +681,14 @@ function settlementNeighborSupports(
 
 function localSettlementSupport(state: WorldState): SettlementNeighborSupport {
   const support = emptySettlementNeighborSupport();
+  const geo: SettlementGeoContext = { seed: state.seed, width: state.width, height: state.height };
   for (const tile of state.tiles) {
     if (!isHexGridCell(state, tile)) continue;
-    addSettlementSupportTile(support, tile);
+    addSettlementSupportTile(
+      support,
+      tile,
+      settlementTilePorosity(geo, state.regionId, { x: tile.x, y: tile.y }),
+    );
   }
   support.populationSampleCells = support.passableCells;
   support.occupants = state.agents.filter((agent) => agent.hp > 0).length;
@@ -1315,7 +1349,11 @@ export function planAutonomousSettlementMigration(
       .filter((faction) => settlementMigrationPressure(state, faction.id))
       .map((faction) => faction.id),
   );
-  const supportByRegion = settlementNeighborSupports(halo);
+  const supportByRegion = settlementNeighborSupports(halo, {
+    seed: state.seed,
+    width: state.width,
+    height: state.height,
+  });
   let localSupport: SettlementNeighborSupport | undefined;
   const pathsByOrigin = new Map<string, Map<string, LocalPathScore>>();
   const crowdingByPosition = new Map<string, number>();
