@@ -270,6 +270,25 @@ test("population timeseries samples at 60-tick boundaries and clamps API limit (
   assert.ok(clampedLow.samples.length <= 1);
 });
 
+test("population timeseries exposes per-faction housing capacity in samples (#24 observability)", async () => {
+  const ctx = new MemoryState();
+  const object = new RegionDurableObject(ctx, env);
+  await ctx.ready;
+  await object.fetch(request("/api/world/snapshot"));
+  const admin = { "content-type": "application/json", authorization: "Bearer admin-secret" };
+  await (await object.fetch(request("/api/admin/tick", { method: "POST", headers: admin, body: '{"count":60}' }))).json();
+  const series = await (await object.fetch(request("/api/population/timeseries"))).json();
+  const factions = series.samples[0].factions;
+  assert.ok(Array.isArray(factions), "sample factions must be an array");
+  assert.ok(factions.length >= 1);
+  const livingSum = factions.reduce((sum, row) => sum + row.living, 0);
+  assert.equal(livingSum, series.samples[0].living);
+  for (const row of factions) {
+    assert.equal(typeof row.id, "string");
+    assert.ok(Number.isInteger(row.housingCapacity) && row.housingCapacity >= 0);
+  }
+});
+
 test("population timeseries exposes deathsCumulativeByCause at top level and in samples", async () => {
   const ctx = new MemoryState();
   const object = new RegionDurableObject(ctx, env);
