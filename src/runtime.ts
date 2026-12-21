@@ -1,4 +1,5 @@
 import {
+  BUILD_RECIPES,
   DEFAULT_SIMULATION_CONFIG,
   emptyInventory,
   inventoryTotal,
@@ -508,6 +509,18 @@ function birthDuePregnancies(state: WorldState): void {
   }
 }
 
+// #24 住宅容量: 勢力の active 建物が提供する収容人口の合計。
+// camp が住宅の中核で、storehouse / market / workshop は住み込み用の小さな
+// 容量を持つ。建物がない開拓直後の勢力は住宅容量 0 であり、新たな妊娠は
+// 起きない——集落拡張（建築）が人口圧の前提になる設計。
+export function factionHousingCapacity(
+  state: WorldState,
+  factionId: string,
+): number {
+  return activeFactionStructures(state, factionId)
+    .reduce((sum, structure) => sum + BUILD_RECIPES[structure.type].housingCapacity, 0);
+}
+
 function planConceptions(state: WorldState): void {
   if (state.tick === 0 || state.tick % POPULATION_REPRODUCTION_INTERVAL !== 0) return;
 
@@ -516,6 +529,9 @@ function planConceptions(state: WorldState): void {
       .filter((agent) => agent.factionId === faction.id)
       .sort((a, b) => a.id.localeCompare(b.id));
     if (population.length < 2) continue;
+    // #24: 住宅容量に達した勢力では新たな妊娠が起きない。進行中の妊娠は
+    // 完了する（受胎時の容量で判断する）ため、出生自体は止めない。
+    if (population.length >= factionHousingCapacity(state, faction.id)) continue;
     const healthyAdults = population.filter((agent) =>
       isAdultForReproduction(agent, state.tick) &&
       agent.hp >= POPULATION_HEALTH_THRESHOLD &&

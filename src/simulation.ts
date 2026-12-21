@@ -97,12 +97,13 @@ const LANDSLIDE_SOIL_REF = 0.06;
 const LANDSLIDE_THRESHOLD = 0.8;
 const LANDSLIDE_MIN_DOWNSLOPE = 0.12;
 const MAX_LANDSLIDE_TRANSFER = 0.01;
+// #24: camp 増築の圧力弁は住宅容量の半分で発火させ、容量到達（妊娠停止）より
+// 先に住宅供給が増えるようにする。BUILD_RECIPES.camp.housingCapacity = 12 の半分。
 const SETTLEMENT_RESIDENT_CAPACITY_PER_CAMP = 6;
 const SETTLEMENT_CAMP_MIN_SPACING = 2;
 const GATHER_BASE_AMOUNT = 2;
 const GATHER_CROWDING_THRESHOLD = 3;
 const GATHER_CROWDED_AMOUNT = 1;
-const DEPOSIT_CROWDING_THRESHOLD = 3;
 const DEPOSIT_CROWDED_THROUGHPUT = 3;
 // High density must cost something on the movement side too. Once several BOTs
 // share one logical hex, only a bounded number of them may leave that hex per
@@ -2032,8 +2033,10 @@ function gatherAmountAtCrowding(crowding: number): number {
     : GATHER_BASE_AMOUNT;
 }
 
-function depositThroughputAtCrowding(crowding: number, availableCapacity: number): number {
-  return crowding >= DEPOSIT_CROWDING_THRESHOLD
+function depositThroughputAtCrowding(crowding: number, availableCapacity: number, serviceCapacity: number): number {
+  // #24: 混雑判定は建物タイプ別のサービス容量を使う。容量の大きい建物は
+  // 同じ利用者数でも混雑とみなさず、小さい建物は早く混雑する。
+  return crowding >= serviceCapacity
     ? Math.min(availableCapacity, DEPOSIT_CROWDED_THROUGHPUT)
     : availableCapacity;
 }
@@ -2071,7 +2074,7 @@ function rebalanceAutonomousDepositTarget(
   const candidates = activeFactionStructures(state, agent.factionId)
     .filter((candidate) => candidate.type !== "well" && storageCapacityLeft(candidate) >= 1);
   const congestion = depositCongestionIndex(state, candidates);
-  if ((congestion.get(structure.id) ?? 0) < DEPOSIT_CROWDING_THRESHOLD) return structure;
+  if ((congestion.get(structure.id) ?? 0) < BUILD_RECIPES[structure.type].serviceCapacity) return structure;
 
   const candidate = nearestDepositStructure(state, agent.factionId, agent.position);
   if (
@@ -2208,6 +2211,7 @@ function executeDeposit(
   let remainingCapacity = depositThroughputAtCrowding(
     crowding,
     storageCapacityLeft(structure),
+    BUILD_RECIPES[structure.type].serviceCapacity,
   );
   for (const kind of RESOURCE_KINDS) {
     // A well's storage is reserved for drawn water: other materials never

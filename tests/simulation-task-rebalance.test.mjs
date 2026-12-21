@@ -119,11 +119,11 @@ test("persisted autonomous deposit intent rebalances to an equally near open sto
   const open = camp("open-store", worker.factionId, SOUTHEAST);
   state.structures = [crowded, open];
   reserveDeposit(worker, crowded.id);
-  const blockerA = makeBlocker("deposit-reservation-a");
-  const blockerB = makeBlocker("deposit-reservation-b");
-  reserveDeposit(blockerA, crowded.id);
-  reserveDeposit(blockerB, crowded.id);
-  state.agents = [worker, blockerA, blockerB];
+  // #24: 混雑判定はタイプ別サービス容量。camp の容量は 6 なので
+  // worker + 5 予約で 6 に達した時点で混雑とみなされる。
+  const blockers = ["a", "b", "c", "d", "e"].map((suffix) => makeBlocker(`deposit-reservation-${suffix}`));
+  for (const blocker of blockers) reserveDeposit(blocker, crowded.id);
+  state.agents = [worker, ...blockers];
 
   const next = simulate(state).state;
   const moved = next.agents.find((agent) => agent.id === worker.id);

@@ -70,15 +70,15 @@ function crowdedRouteFixture(population) {
 // building (#25 backlog slice 2): builders now plan wells before other
 // structures, so seeded runs diverge in both state and random progression.
 // Intentional model change — wells are observed active within 90 ticks.
-// Hash and rngState updated again for the D-scale hydrology rescale (#25):
-// thicker soil columns, spin-up aquifers, cap-respecting lateral flow.
+// Hash and rngState updated again for building-type/housing capacity (#24):
+// conception gating changes long-run demographic trajectories.
 // Hash and rngState updated again for the well deposit exclusion (Devin
 // Review #105): materials no longer enter well storage, so deposit routing
 // and inventory states diverge. Intentional behavior change.
 test("spatial routing preserves full seeded simulation state and PRNG progression", () => {
   for (const [seed, expectedHash, expectedRng] of [
-    [123456, "f7800e0de8c33f55c7b33291a38552327e661106df61b635ce821244e509415b", 2272057391],
-    [271828, "b8f01da78963e5e319991d1112cc117d2c67aa821b8191be842bdcdded420f74", 3501885010],
+    [123456, "acfb39ab9e27fab46b73ade91a353d2d4b0cc5f1a99d8c33864193d830d3a487", 2272057391],
+    [271828, "f65a2c7109cac7866330bc0ce3c5e19af9ba307793e02b7b2832192fae39cabf", 1866227492],
   ]) {
     let state = createInitialWorld({ seed, width: 40, height: 24 });
     for (let tick = 0; tick < 90; tick += 1) state = simulate(state).state;
@@ -142,7 +142,7 @@ test("800-BOT route matches legacy output with one population scan", (context) =
   // Hash updated for #25 Phase 5 (surface reconnect): runoff/pending overflow + routing; rngState unchanged.
   // Hash updated for #91: Faction.birthSequence is persisted state; rngState unchanged.
   // Hash updated for the water resource kind (#25 backlog): inventories carry a water key; rngState unchanged.
-  assert.equal(fingerprint(next), "f69815f3992cee2d516085032251f3179f1f1b783afb7304e87f51bb91a5a20f");
+  assert.equal(fingerprint(next), "af482ddfb8947820d0f8497a6b7550ecbbf523544055f0a9c7fcc4c809d889c9");
   assert.equal(next.rngState, 3536807351);
   // The existing hex migration reads each position twice before movement;
   // routing should add only one population pass and a few mover-only reads.
