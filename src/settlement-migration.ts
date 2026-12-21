@@ -556,7 +556,8 @@ function sameRegionCampSummary(
     && a.activeStructures.camp === b.activeStructures.camp
     && a.activeStructures.storehouse === b.activeStructures.storehouse
     && a.activeStructures.market === b.activeStructures.market
-    && a.activeStructures.workshop === b.activeStructures.workshop;
+    && a.activeStructures.workshop === b.activeStructures.workshop
+    && (a.activeStructures.well ?? 0) === (b.activeStructures.well ?? 0);
 }
 
 function applyRegionCampSummary(
@@ -566,10 +567,14 @@ function applyRegionCampSummary(
   support.campSampleCells = summary.passableCells;
   support.activeCamps = summary.activeStructures.camp;
   support.structureSampleCells = summary.passableCells;
+  // Wells count toward development density exactly like the local count does
+  // (which includes every active structure). Mixed-version neighbors may omit
+  // the key entirely — treat absence as zero rather than dropping the summary.
   support.activeStructures = summary.activeStructures.camp
     + summary.activeStructures.storehouse
     + summary.activeStructures.market
-    + summary.activeStructures.workshop;
+    + summary.activeStructures.workshop
+    + (summary.activeStructures.well ?? 0);
 }
 
 function settlementNeighborSupports(
