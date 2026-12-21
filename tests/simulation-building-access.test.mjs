@@ -60,7 +60,7 @@ function accessFixture(blockerCount) {
       activeCamp(`access-blocker-${index + 1}`, faction.id, position)
     ),
   ];
-  faction.resources = { wood: 100, stone: 100, food: 100 };
+  faction.resources = { wood: 100, stone: 100, food: 100, water: 0 };
   return { state, builder, faction, center, target, ring };
 }
 

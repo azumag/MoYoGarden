@@ -418,8 +418,8 @@ function emptySettlementNeighborSupport(): SettlementNeighborSupport {
     pathogenReservoirSamples: 0,
     groundwaterProximityTotal: 0,
     groundwaterProximitySamples: 0,
-    resources: { wood: 0, stone: 0, food: 0 },
-    resourceCapacity: { wood: 0, stone: 0, food: 0 },
+    resources: { wood: 0, stone: 0, food: 0, water: 0 },
+    resourceCapacity: { wood: 0, stone: 0, food: 0, water: 0 },
   };
 }
 
@@ -483,10 +483,10 @@ function validRegionResourceSummary(
     && Number.isInteger(summary.passableCells)
     && summary.passableCells > 0
     && RESOURCE_KINDS.every((kind) =>
-      Number.isFinite(summary.resources[kind])
-      && summary.resources[kind] >= 0
-      && Number.isFinite(summary.resourceCapacity?.[kind])
-      && (summary.resourceCapacity?.[kind] ?? -1) >= 0
+      // Kind keys absent from a mixed-version neighbor's summary mean zero:
+      // rolling deploys briefly combine pre-water regions with current ones.
+      (summary.resources[kind] === undefined || (Number.isFinite(summary.resources[kind]) && summary.resources[kind] >= 0))
+      && (summary.resourceCapacity?.[kind] === undefined || (Number.isFinite(summary.resourceCapacity?.[kind]) && (summary.resourceCapacity?.[kind] ?? -1) >= 0))
     );
 }
 
@@ -496,8 +496,8 @@ function sameRegionResourceSummary(
 ): boolean {
   return a.passableCells === b.passableCells
     && RESOURCE_KINDS.every((kind) =>
-      a.resources[kind] === b.resources[kind]
-      && a.resourceCapacity[kind] === b.resourceCapacity[kind]
+      (a.resources[kind] ?? 0) === (b.resources[kind] ?? 0)
+      && (a.resourceCapacity[kind] ?? 0) === (b.resourceCapacity[kind] ?? 0)
     );
 }
 
@@ -507,8 +507,8 @@ function applyRegionResourceSummary(
 ): void {
   support.resourceSampleCells = summary.passableCells;
   for (const kind of RESOURCE_KINDS) {
-    support.resources[kind] = summary.resources[kind];
-    support.resourceCapacity[kind] = summary.resourceCapacity[kind];
+    support.resources[kind] = summary.resources[kind] ?? 0;
+    support.resourceCapacity[kind] = summary.resourceCapacity[kind] ?? 0;
   }
 }
 
@@ -562,7 +562,8 @@ function sameRegionCampSummary(
     && a.activeStructures.camp === b.activeStructures.camp
     && a.activeStructures.storehouse === b.activeStructures.storehouse
     && a.activeStructures.market === b.activeStructures.market
-    && a.activeStructures.workshop === b.activeStructures.workshop;
+    && a.activeStructures.workshop === b.activeStructures.workshop
+    && (a.activeStructures.well ?? 0) === (b.activeStructures.well ?? 0);
 }
 
 function applyRegionCampSummary(
@@ -572,10 +573,14 @@ function applyRegionCampSummary(
   support.campSampleCells = summary.passableCells;
   support.activeCamps = summary.activeStructures.camp;
   support.structureSampleCells = summary.passableCells;
+  // Wells count toward development density exactly like the local count does
+  // (which includes every active structure). Mixed-version neighbors may omit
+  // the key entirely — treat absence as zero rather than dropping the summary.
   support.activeStructures = summary.activeStructures.camp
     + summary.activeStructures.storehouse
     + summary.activeStructures.market
-    + summary.activeStructures.workshop;
+    + summary.activeStructures.workshop
+    + (summary.activeStructures.well ?? 0);
 }
 
 export interface SettlementGeoContext {
@@ -1159,13 +1164,13 @@ export function settlementMigrationPressure(state: WorldState, factionId: string
   return !hasLocalSpacedCampSite(state, factionId);
 }
 
-function campKitDeficit(agent: Agent) {
+function campKitDeficit(agent: Agent): Record<ResourceKind, number> {
   const cost = BUILD_RECIPES.camp.cost;
-  return {
-    wood: Math.max(0, cost.wood - agent.inventory.wood),
-    stone: Math.max(0, cost.stone - agent.inventory.stone),
-    food: Math.max(0, cost.food - agent.inventory.food),
-  };
+  const deficit = {} as Record<ResourceKind, number>;
+  for (const kind of RESOURCE_KINDS) {
+    deficit[kind] = Math.max(0, (cost[kind] ?? 0) - (agent.inventory[kind] ?? 0));
+  }
+  return deficit;
 }
 
 export function canPrepareSettlementMigrationKit(state: WorldState, agent: Agent): boolean {
@@ -1181,8 +1186,8 @@ export function canPrepareSettlementMigrationKit(state: WorldState, agent: Agent
   // wood/stone in rolling or legacy states where ledger > stored stock.
   const storages = activeFactionStructures(state, agent.factionId);
   return RESOURCE_KINDS.every((kind) =>
-    faction.resources[kind] >= deficit[kind]
-    && storages.reduce((sum, structure) => sum + structure.storage[kind], 0) >= deficit[kind]
+    (faction.resources[kind] ?? 0) >= deficit[kind]
+    && storages.reduce((sum, structure) => sum + (structure.storage[kind] ?? 0), 0) >= deficit[kind]
   );
 }
 
@@ -1205,13 +1210,13 @@ export function prepareSettlementMigrationKit(state: WorldState, agentId: string
   for (const kind of RESOURCE_KINDS) {
     let remaining = deficit[kind];
     for (const structure of storages) {
-      const taken = Math.min(remaining, structure.storage[kind]);
-      structure.storage[kind] -= taken;
+      const taken = Math.min(remaining, structure.storage[kind] ?? 0);
+      structure.storage[kind] = (structure.storage[kind] ?? 0) - taken;
       remaining -= taken;
       if (remaining === 0) break;
     }
-    faction.resources[kind] -= deficit[kind];
-    agent.inventory[kind] += deficit[kind];
+    faction.resources[kind] = (faction.resources[kind] ?? 0) - deficit[kind];
+    agent.inventory[kind] = (agent.inventory[kind] ?? 0) + deficit[kind];
   }
   return true;
 }

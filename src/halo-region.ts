@@ -428,9 +428,9 @@ export class RegionDurableObject extends MoveRegionDurableObject {
     // Whole-region support is identical for all six directional edge reads at
     // a given state revision. Build it once instead of rescanning every tile,
     // structure and agent independently for each neighboring Durable Object.
-    const resources: Record<ResourceKind, number> = { wood: 0, stone: 0, food: 0 };
-    const resourceCapacity: Record<ResourceKind, number> = { wood: 0, stone: 0, food: 0 };
-    const activeStructures = { camp: 0, storehouse: 0, market: 0, workshop: 0 };
+    const resources: Record<ResourceKind, number> = { wood: 0, stone: 0, food: 0, water: 0 };
+    const resourceCapacity: Record<ResourceKind, number> = { wood: 0, stone: 0, food: 0, water: 0 };
+    const activeStructures = { camp: 0, storehouse: 0, market: 0, workshop: 0, well: 0 };
     const passableComponentByPosition = passableHexComponentByPosition(state);
     const storageHeadroom = new Map<string, number>();
     const storageComponents = new Map<string, Set<number>>();

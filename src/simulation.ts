@@ -72,6 +72,18 @@ const WATER_BALANCE_INTERVAL = 12;
 // the per-cell outflow normalization below is the hard conservation bound.
 const GROUNDWATER_CONDUCTIVITY_SCALE = 0.05;
 const SPRING_DISCHARGE_COEFFICIENT = 0.15;
+
+// Well draw model (initial calibration, conservative). A completed well can
+// only reach water whose table sits within WELL_MAX_REACH_DEPTH of the surface
+// (groundwaterDepthAt gate); beyond that the borehole is dry regardless of
+// aquifer thickness. While in reach, yield is proportional to the saturated
+// thickness (hydraulic head above bedrock) — transmissivity scales with the
+// wetted cross-section — at WELL_DRAW_COEFFICIENT per tick per unit thickness.
+// Magnitudes follow the elevation units of the world (relief ~0.66), so draw
+// rates are intentionally small and integer water accrues through the
+// structure's fractional waterAccumulator over many ticks.
+const WELL_MAX_REACH_DEPTH = 0.1;
+const WELL_DRAW_COEFFICIENT = 0.5;
 const SURFACE_WATER_CAP = 0.05;
 const CAPILLARY_REACH = 0.03;
 const CAPILLARY_RATE = 0.02;
@@ -1243,7 +1255,8 @@ export function surfaceMoistureAt(
 }
 
 export function resourceRegrowthChance(state: WorldState, tile: Tile): number {
-  if (tile.resource === undefined || tile.resource.kind === "stone") return 0.18;
+  // Water is never an organic deposit kind; like stone it keeps the base chance.
+  if (tile.resource === undefined || tile.resource.kind === "stone" || tile.resource.kind === "water") return 0.18;
   const moisture = surfaceMoistureAt(state, tile);
   return tile.resource.kind === "wood"
     ? Math.min(0.32, 0.08 + moisture * 0.22)
@@ -1402,11 +1415,11 @@ function applyCommand(
 }
 
 function hasInventory(inventory: Inventory, cost: Inventory): boolean {
-  return RESOURCE_KINDS.every((kind) => inventory[kind] >= cost[kind]);
+  return RESOURCE_KINDS.every((kind) => (inventory[kind] ?? 0) >= cost[kind]);
 }
 
 function consumeInventory(inventory: Inventory, cost: Inventory): void {
-  for (const kind of RESOURCE_KINDS) inventory[kind] -= cost[kind];
+  for (const kind of RESOURCE_KINDS) inventory[kind] = (inventory[kind] ?? 0) - cost[kind];
 }
 
 function factionCanAfford(state: WorldState, factionId: string, cost: Inventory): boolean {
@@ -1423,8 +1436,8 @@ function consumeFactionResources(state: WorldState, factionId: string, cost: Inv
   for (const kind of RESOURCE_KINDS) {
     let remaining = cost[kind];
     for (const structure of storages) {
-      const taken = Math.min(remaining, structure.storage[kind]);
-      structure.storage[kind] -= taken;
+      const taken = Math.min(remaining, structure.storage[kind] ?? 0);
+      structure.storage[kind] = (structure.storage[kind] ?? 0) - taken;
       remaining -= taken;
       if (remaining === 0) break;
     }
@@ -1435,7 +1448,7 @@ function consumeFactionResources(state: WorldState, factionId: string, cost: Inv
 function inventoryMissingForRecipe(inventory: Inventory, type: StructureType): ResourceKind {
   const cost = BUILD_RECIPES[type].cost;
   return RESOURCE_KINDS
-    .map((kind) => ({ kind, missing: Math.max(0, cost[kind] - inventory[kind]) }))
+    .map((kind) => ({ kind, missing: Math.max(0, cost[kind] - (inventory[kind] ?? 0)) }))
     .sort((a, b) => b.missing - a.missing || a.kind.localeCompare(b.kind))[0]?.kind ?? "wood";
 }
 
@@ -1648,9 +1661,15 @@ function buildCongestionIndex(state: Pick<WorldState, "agents">): Map<string, nu
 }
 
 function storageCapacityLeft(structure: Structure): number {
+  // Fractional drawn water waiting for integer consolidation is physically
+  // inside the structure already, so it counts against capacity exactly like
+  // inventoried stock. Without this the last capacity slot of a well could
+  // never fill and deposits could overfill past capacity.
   return Math.max(
     0,
-    BUILD_RECIPES[structure.type].storageCapacity - inventoryTotal(structure.storage),
+    BUILD_RECIPES[structure.type].storageCapacity
+      - inventoryTotal(structure.storage)
+      - (structure.waterAccumulator ?? 0),
   );
 }
 
@@ -1659,8 +1678,12 @@ function nearestDepositStructure(
   factionId: string,
   position: GridPosition,
 ): Structure | undefined {
+  // Resources move in integer units, so a structure with only fractional free
+  // space (a well holding fractional drawn water) cannot receive anything.
+  // Treating it as a candidate would trap depositors in a reselection loop:
+  // they would pick it forever while a farther storehouse sits usable.
   const candidates = activeFactionStructures(state, factionId)
-    .filter((structure) => storageCapacityLeft(structure) > 0);
+    .filter((structure) => storageCapacityLeft(structure) >= 1);
   const congestion = depositCongestionIndex(state, candidates);
   return candidates
     .sort((a, b) => {
@@ -1787,7 +1810,7 @@ function autonomyTask(state: WorldState, agent: Agent): AgentTask | undefined {
   const base = { source: "autonomy" as const, issuedAtTick };
   const structures = activeFactionStructures(state, agent.factionId);
   const inventoryAmount = inventoryTotal(agent.inventory);
-  const hasAvailableStorage = structures.some((structure) => storageCapacityLeft(structure) > 0);
+  const hasAvailableStorage = structures.some((structure) => storageCapacityLeft(structure) >= 1);
 
   if (
     structures.length > 0 &&
@@ -1969,7 +1992,7 @@ function rebalanceAutonomousDepositTarget(
     return structure;
   }
   const candidates = activeFactionStructures(state, agent.factionId)
-    .filter((candidate) => storageCapacityLeft(candidate) > 0);
+    .filter((candidate) => storageCapacityLeft(candidate) >= 1);
   const congestion = depositCongestionIndex(state, candidates);
   if ((congestion.get(structure.id) ?? 0) < DEPOSIT_CROWDING_THRESHOLD) return structure;
 
@@ -2110,11 +2133,14 @@ function executeDeposit(
     storageCapacityLeft(structure),
   );
   for (const kind of RESOURCE_KINDS) {
-    const amount = Math.min(agent.inventory[kind], remainingCapacity);
+    // Resources are integer mass: fractional free space (a well holding
+    // fractional drawn water) cannot admit fractional amounts of wood, stone,
+    // food, or water, so only whole units that fit may move.
+    const amount = Math.min(agent.inventory[kind] ?? 0, Math.floor(remainingCapacity));
     if (amount <= 0) continue;
-    faction.resources[kind] += amount;
-    structure.storage[kind] += amount;
-    agent.inventory[kind] -= amount;
+    faction.resources[kind] = (faction.resources[kind] ?? 0) + amount;
+    structure.storage[kind] = (structure.storage[kind] ?? 0) + amount;
+    agent.inventory[kind] = (agent.inventory[kind] ?? 0) - amount;
     deposited[kind] = amount;
     remainingCapacity -= amount;
   }
@@ -2325,7 +2351,7 @@ function executeBuild(
 }
 
 function canTransfer(agent: Agent, inventory: Inventory): boolean {
-  return RESOURCE_KINDS.every((kind) => agent.inventory[kind] >= inventory[kind]);
+  return RESOURCE_KINDS.every((kind) => (agent.inventory[kind] ?? 0) >= (inventory[kind] ?? 0));
 }
 
 function executeTrade(
@@ -2386,10 +2412,10 @@ function executeTrade(
     return;
   }
   for (const kind of RESOURCE_KINDS) {
-    agent.inventory[kind] -= task.offer[kind];
-    target.inventory[kind] += task.offer[kind];
-    target.inventory[kind] -= task.request[kind];
-    agent.inventory[kind] += task.request[kind];
+    agent.inventory[kind] = (agent.inventory[kind] ?? 0) - (task.offer[kind] ?? 0);
+    target.inventory[kind] = (target.inventory[kind] ?? 0) + (task.offer[kind] ?? 0);
+    target.inventory[kind] = (target.inventory[kind] ?? 0) - (task.request[kind] ?? 0);
+    agent.inventory[kind] = (agent.inventory[kind] ?? 0) + (task.request[kind] ?? 0);
   }
   delete agent.task;
   agent.status = `traded with ${target.name}`;
@@ -2443,6 +2469,69 @@ function executeTask(
   }
 }
 
+// Legacy persisted states predate the water resource kind. Rather than a
+// schemaVersion bump, normalize inventories in place at the top of every tick:
+// any missing kind key becomes 0. This covers faction ledger resources, agent
+// inventories, and structure storage, and is idempotent for current states.
+function ensureInventoryResourceKinds(state: WorldState): void {
+  const normalize = (inventory: Inventory): void => {
+    for (const kind of RESOURCE_KINDS) {
+      if (typeof inventory[kind] !== "number" || !Number.isFinite(inventory[kind])) {
+        inventory[kind] = 0;
+      }
+    }
+  };
+  for (const faction of state.factions) normalize(faction.resources);
+  for (const agent of state.agents) normalize(agent.inventory);
+  for (const structure of state.structures) normalize(structure.storage);
+}
+
+// Completed wells lift groundwater into structure storage. Conservation is
+// exact at every step: the tile's groundwaterStorage decreases by the drawn
+// amount, the structure's fractional accumulator increases by the same amount,
+// and integer conversion only moves water from the accumulator into the
+// integer inventory — it never creates or destroys water. Draw stops when the
+// storage is full; no water is discarded into the void.
+function produceWellWater(state: WorldState): void {
+  const wells = state.structures
+    .filter((structure) => structure.type === "well" && structure.status === "active")
+    .sort((a, b) => a.id.localeCompare(b.id));
+  for (const well of wells) {
+    const tile = getTile(state, well.position);
+    if (tile === undefined || tile.terrain === "water") continue;
+    const depth = groundwaterDepthAt(state, well.position);
+    if (depth > WELL_MAX_REACH_DEPTH) continue;
+    const storage = Math.max(0, tile.groundwaterStorage ?? 0);
+    if (storage <= 0) continue;
+    const head = groundwaterHeadAt(state, tile);
+    const bedrock = Math.max(0, tile.bedrockElevation ?? 0);
+    const saturatedThickness = Math.max(0, head - bedrock);
+    if (saturatedThickness <= 0) continue;
+    const capacityLeft = storageCapacityLeft(well);
+    if (capacityLeft <= 0) continue;
+    const draw = Math.min(storage, saturatedThickness * WELL_DRAW_COEFFICIENT, capacityLeft);
+    if (draw <= 0) continue;
+    tile.groundwaterStorage = storage - draw;
+    const accumulator = (well.waterAccumulator ?? 0) + draw;
+    const whole = Math.floor(accumulator);
+    if (whole >= 1) {
+      // Consolidation is capacity-neutral: the accumulator already counts
+      // against capacity, so whole units always convert. The room floor only
+      // guards legacy states whose invariant was already broken.
+      const room = Math.max(0, BUILD_RECIPES.well.storageCapacity - inventoryTotal(well.storage));
+      const moved = Math.min(whole, room);
+      well.storage.water += moved;
+      // The faction ledger is an aggregate view over stored stock, so produced
+      // water enters it exactly like a deposit would.
+      const faction = getFaction(state, well.factionId);
+      if (faction !== undefined) faction.resources.water = (faction.resources.water ?? 0) + moved;
+      well.waterAccumulator = accumulator - moved;
+    } else {
+      well.waterAccumulator = accumulator;
+    }
+  }
+}
+
 function regrowResources(state: WorldState, random: ReturnType<typeof createRandom>): void {
   for (const tile of state.tiles) {
     if (tile.resource === undefined || tile.resource.amount >= tile.resource.maxAmount) continue;
@@ -2459,6 +2548,7 @@ export function simulate(
   migrateWorldToHexGrid(state);
   ensureTileElevations(state);
   ensureTileTerrainLayers(state);
+  ensureInventoryResourceKinds(state);
   updateTileHydrology(state);
   state.tick += 1;
   state.revision += 1;
@@ -2492,6 +2582,8 @@ export function simulate(
     }
     executeTask(state, agent, flow, absorbedConstructionWork);
   }
+
+  produceWellWater(state);
 
   if (state.tick % TERRAIN_EVOLUTION_INTERVAL === 0) {
     if (state.tick % UPLIFT_INTERVAL === 0) {

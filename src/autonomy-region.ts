@@ -355,7 +355,7 @@ function isEdgeSnapshot(value: unknown): value is HexHaloEdgeSnapshot {
 }
 
 function isResourceKind(value: unknown): value is ResourceKind {
-  return value === "wood" || value === "stone" || value === "food";
+  return value === "wood" || value === "stone" || value === "food" || value === "water";
 }
 
 function isPendingAutonomousTravel(value: unknown): value is PendingAutonomousTravel {

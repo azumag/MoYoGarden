@@ -64,10 +64,12 @@ function crowdedRouteFixture(population) {
 // from the separately intentional current-vegetation erosion change.
 // Hash updated for #91: Faction.birthSequence (persisted lineage naming counter)
 // is part of the state. PRNG progression is intentionally unchanged.
+// Hash updated for the water resource kind (#25 backlog): inventories carry a
+// water key; rngState progression verified unchanged (3370508769/1241391839).
 test("spatial routing preserves full seeded simulation state and PRNG progression", () => {
   for (const [seed, expectedHash, expectedRng] of [
-    [123456, "664e427f50a43d8757aa7d1180adcd9d1aa9c879c17c0851b45124f5ee875a23", 3370508769],
-    [271828, "7e699087ea3c8d36a4807dccca4a40b3c4f6876ca2755b4bcfb6ad5227a0deb3", 1241391839],
+    [123456, "1c1a087fdcabd6094b90a34d006c230ee2b70aada8c65d330c4b707c544e767a", 3370508769],
+    [271828, "be35005d410aee52f17f927b84919ed90d6571a052a39656bfaa3073ba77cad5", 1241391839],
   ]) {
     let state = createInitialWorld({ seed, width: 40, height: 24 });
     for (let tick = 0; tick < 90; tick += 1) state = simulate(state).state;
@@ -130,7 +132,8 @@ test("800-BOT route matches legacy output with one population scan", (context) =
   const legacyReads = 24803;
   // Hash updated for #25 Phase 5 (surface reconnect): runoff/pending overflow + routing; rngState unchanged.
   // Hash updated for #91: Faction.birthSequence is persisted state; rngState unchanged.
-  assert.equal(fingerprint(next), "b27c2d542a7b5d62280fe6ba4c075fda24ce2608a87f201becf07230a1ebd53c");
+  // Hash updated for the water resource kind (#25 backlog): inventories carry a water key; rngState unchanged.
+  assert.equal(fingerprint(next), "af482ddfb8947820d0f8497a6b7550ecbbf523544055f0a9c7fcc4c809d889c9");
   assert.equal(next.rngState, 3536807351);
   // The existing hex migration reads each position twice before movement;
   // routing should add only one population pass and a few mover-only reads.

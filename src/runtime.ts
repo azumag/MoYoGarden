@@ -579,8 +579,12 @@ function factionSupplyShortage(state: WorldState, factionId: string): ResourceKi
   const faction = getFaction(state, factionId);
   if (faction === undefined) return undefined;
   const population = Math.max(1, state.agents.filter((agent) => agent.factionId === factionId).length);
+  // Water is excluded deliberately: it is a well-produced resource with no
+  // gather-task source, so treating its scarcity as a supply shortage would
+  // misassign gatherers who cannot act on it. Revisit when water logistics land.
   const candidate = RESOURCE_KINDS
-    .map((kind) => ({ kind, perCapita: faction.resources[kind] / population }))
+    .filter((kind) => kind !== "water")
+    .map((kind) => ({ kind, perCapita: (faction.resources[kind] ?? 0) / population }))
     .sort((a, b) => a.perCapita - b.perCapita || a.kind.localeCompare(b.kind))[0];
   if (candidate === undefined || candidate.perCapita >= 4) return undefined;
   return candidate.kind;
