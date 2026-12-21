@@ -1682,8 +1682,12 @@ function nearestDepositStructure(
   // space (a well holding fractional drawn water) cannot receive anything.
   // Treating it as a candidate would trap depositors in a reselection loop:
   // they would pick it forever while a farther storehouse sits usable.
+  // Wells are excluded from deposit candidacy: their storage is reserved for
+  // drawn water, and filling it with wood/stone/food would crowd out water
+  // production entirely. Gathered water can be deposited into any other
+  // structure — consumption draws from all of them equally.
   const candidates = activeFactionStructures(state, factionId)
-    .filter((structure) => storageCapacityLeft(structure) >= 1);
+    .filter((structure) => structure.type !== "well" && storageCapacityLeft(structure) >= 1);
   const congestion = depositCongestionIndex(state, candidates);
   return candidates
     .sort((a, b) => {
@@ -1845,7 +1849,7 @@ function autonomyTask(state: WorldState, agent: Agent): AgentTask | undefined {
   const base = { source: "autonomy" as const, issuedAtTick };
   const structures = activeFactionStructures(state, agent.factionId);
   const inventoryAmount = inventoryTotal(agent.inventory);
-  const hasAvailableStorage = structures.some((structure) => storageCapacityLeft(structure) >= 1);
+  const hasAvailableStorage = structures.some((structure) => structure.type !== "well" && storageCapacityLeft(structure) >= 1);
 
   if (
     structures.length > 0 &&
@@ -2032,7 +2036,7 @@ function rebalanceAutonomousDepositTarget(
     return structure;
   }
   const candidates = activeFactionStructures(state, agent.factionId)
-    .filter((candidate) => storageCapacityLeft(candidate) >= 1);
+    .filter((candidate) => candidate.type !== "well" && storageCapacityLeft(candidate) >= 1);
   const congestion = depositCongestionIndex(state, candidates);
   if ((congestion.get(structure.id) ?? 0) < DEPOSIT_CROWDING_THRESHOLD) return structure;
 
@@ -2173,6 +2177,9 @@ function executeDeposit(
     storageCapacityLeft(structure),
   );
   for (const kind of RESOURCE_KINDS) {
+    // A well's storage is reserved for drawn water: other materials never
+    // move into it, even when an explicit command targets the well.
+    if (structure.type === "well" && kind !== "water") continue;
     // Resources are integer mass: fractional free space (a well holding
     // fractional drawn water) cannot admit fractional amounts of wood, stone,
     // food, or water, so only whole units that fit may move.
