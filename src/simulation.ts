@@ -105,6 +105,16 @@ const MAX_LANDSLIDE_TRANSFER = 0.01;
 const SETTLEMENT_RESIDENT_CAPACITY_PER_CAMP = 6;
 const SETTLEMENT_CAMP_MIN_SPACING = 2;
 const GATHER_BASE_AMOUNT = 2;
+// #112-C: market trade efficiency. A trade completed within the service radius of
+// an active market of the trader's faction is serviced by that market: the market
+// adds +1 unit per net-transferred resource kind to the receiver, drawn from the
+// market's own storage (conservation-exact — the bonus is redistributed stock,
+// never created). The market services at most its serviceCapacity trades per tick;
+// excess trades settle at conventional efficiency. A trade counts as serviced only
+// when at least one bonus unit was actually paid out.
+const MARKET_SERVICE_RADIUS = 6;
+const MARKET_TRADE_RESOURCE_BONUS = 1;
+
 const GATHER_CROWDING_THRESHOLD = 3;
 const GATHER_CROWDED_AMOUNT = 1;
 const DEPOSIT_CROWDED_THROUGHPUT = 3;
@@ -2557,6 +2567,7 @@ function executeTrade(
   agent: Agent,
   task: Extract<AgentTask, { type: "trade" }>,
   flow: CrowdFlow,
+  marketServiceUsage: Map<string, number>,
 ): void {
   const target = getAgent(state, task.targetAgentId);
   if (target === undefined) {
@@ -2615,6 +2626,7 @@ function executeTrade(
     target.inventory[kind] = (target.inventory[kind] ?? 0) - (task.request[kind] ?? 0);
     agent.inventory[kind] = (agent.inventory[kind] ?? 0) + (task.request[kind] ?? 0);
   }
+  const marketBonus = applyMarketTradeBonus(state, agent, target, task, marketServiceUsage);
   delete agent.task;
   agent.status = `traded with ${target.name}`;
   addEvent(state, {
@@ -2623,8 +2635,53 @@ function executeTrade(
     agentId: agent.id,
     factionId: agent.factionId,
     position: { ...agent.position },
-    data: { targetAgentId: target.id, offer: task.offer, request: task.request },
+    data: {
+      targetAgentId: target.id,
+      offer: task.offer,
+      request: task.request,
+      ...(marketBonus === undefined ? {} : { marketBonus }),
+    },
   });
+}
+
+function applyMarketTradeBonus(
+  state: WorldState,
+  agent: Agent,
+  target: Agent,
+  task: Extract<AgentTask, { type: "trade" }>,
+  marketServiceUsage: Map<string, number>,
+): { marketId: string; bonus: Inventory } | undefined {
+  const market = activeFactionStructures(state, agent.factionId)
+    .filter((structure) =>
+      structure.type === "market"
+      && manhattanDistance(structure.position, agent.position) <= MARKET_SERVICE_RADIUS)
+    .sort((a, b) =>
+      (manhattanDistance(a.position, agent.position) - manhattanDistance(b.position, agent.position))
+      || a.id.localeCompare(b.id))[0];
+  if (market === undefined) return undefined;
+  const usage = marketServiceUsage.get(market.id) ?? 0;
+  if (usage >= BUILD_RECIPES.market.serviceCapacity) return undefined;
+  const bonus = emptyInventory();
+  let paid = 0;
+  for (const kind of RESOURCE_KINDS) {
+    const offered = task.offer[kind] ?? 0;
+    const requested = task.request[kind] ?? 0;
+    // Net receiver of the kind: the target for offered amounts, the agent for
+    // requested amounts. Both directions can transfer the same kind; treat the
+    // net direction so a swap of the same kind does not double-count.
+    const net = offered - requested;
+    if (net === 0) continue;
+    const receiver = net > 0 ? target : agent;
+    const available = market.storage[kind] ?? 0;
+    if (available < MARKET_TRADE_RESOURCE_BONUS) continue;
+    market.storage[kind] = available - MARKET_TRADE_RESOURCE_BONUS;
+    receiver.inventory[kind] = (receiver.inventory[kind] ?? 0) + MARKET_TRADE_RESOURCE_BONUS;
+    bonus[kind] = (bonus[kind] ?? 0) + MARKET_TRADE_RESOURCE_BONUS;
+    paid += MARKET_TRADE_RESOURCE_BONUS;
+  }
+  if (paid === 0) return undefined;
+  marketServiceUsage.set(market.id, usage + 1);
+  return { marketId: market.id, bonus };
 }
 
 function executeTask(
@@ -2632,6 +2689,7 @@ function executeTask(
   agent: Agent,
   flow: CrowdFlow,
   absorbedConstructionWork: Map<string, number>,
+  marketServiceUsage: Map<string, number>,
 ): void {
   const task = agent.task;
   if (task === undefined) {
@@ -2662,7 +2720,7 @@ function executeTask(
       executeDeposit(state, agent, task, flow);
       break;
     case "trade":
-      executeTrade(state, agent, task, flow);
+      executeTrade(state, agent, task, flow, marketServiceUsage);
       break;
   }
 }
@@ -2764,6 +2822,9 @@ export function simulate(
   // Construction work absorbed per structure in this tick, reset every tick.
   // Transient simulation bookkeeping only: it is never persisted into WorldState.
   const absorbedConstructionWork = new Map<string, number>();
+  // Market trade servicing per market in this tick, reset every tick. Same
+  // transient-bookkeeping contract as absorbedConstructionWork.
+  const marketServiceUsage = new Map<string, number>();
   for (const agent of agents) {
     const recoveryReason = demographicRecovery.get(agent.id);
     if (recoveryReason !== undefined) {
@@ -2780,7 +2841,7 @@ export function simulate(
       const plannedTask = autonomyTask(state, agent);
       if (plannedTask !== undefined) agent.task = plannedTask;
     }
-    executeTask(state, agent, flow, absorbedConstructionWork);
+    executeTask(state, agent, flow, absorbedConstructionWork, marketServiceUsage);
   }
 
   produceWellWater(state);
