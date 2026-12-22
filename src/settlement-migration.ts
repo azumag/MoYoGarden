@@ -22,7 +22,6 @@ import { hexDistance, regionAxialCoordinate, regionGlobalCellOrigin } from "./re
 import { deriveHydraulicHead, derivePorosity, sampleWorldConditions } from "./world-scale.js";
 import { activeFactionStructures, getAgent, getFaction, isPassable } from "./world.js";
 
-const RESIDENT_CAPACITY_PER_CAMP = 6;
 const CAMP_MIN_SPACING = 2;
 const CAMP_LOCAL_BUILD_RADIUS = 5;
 const LOW_ENERGY_THRESHOLD = 18;
@@ -202,15 +201,17 @@ export function registerSettlementFamilyFollowers(
 }
 
 export function settlementFamilyHousingHeadroom(state: WorldState, factionId: string): number {
-  const activeCamps = state.structures.filter((structure) =>
-    structure.factionId === factionId
-    && structure.status === "active"
-    && structure.type === "camp"
-  ).length;
+  // #24 capacity model alignment: the migration/housing pressure follows the
+  // total housing capacity introduced with typed capacities, not the legacy
+  // camp-only half valve. Non-camp housing (storehouse/market/workshop) is
+  // real housing, so it counts toward the headroom the same way the
+  // conception gate counts it.
+  const capacity = activeFactionStructures(state, factionId)
+    .reduce((sum, structure) => sum + BUILD_RECIPES[structure.type].housingCapacity, 0);
   const residents = state.agents.filter((agent) =>
     agent.factionId === factionId && agent.hp > 0
   ).length;
-  return Math.max(0, activeCamps * RESIDENT_CAPACITY_PER_CAMP - residents);
+  return Math.max(0, capacity - residents);
 }
 
 export function settlementFamilyAdmissionHeadroom(state: WorldState, factionId: string): number {
@@ -1162,7 +1163,14 @@ export function settlementMigrationPressure(state: WorldState, factionId: string
   const population = state.agents.filter((agent) =>
     agent.factionId === factionId && agent.hp > 0
   ).length;
-  if (population < camps.length * RESIDENT_CAPACITY_PER_CAMP) return false;
+  // #24 capacity model alignment: migration is the last exit once the
+  // settlement is full in the typed-capacity sense (the conception gate's
+  // stop line), rather than the legacy camp-only half valve. Local expansion
+  // still triggers earlier (simulation.ts half valve), so pioneers leave only
+  // when the geometry is exhausted and the homes are actually full.
+  const capacity = activeFactionStructures(state, factionId)
+    .reduce((sum, structure) => sum + BUILD_RECIPES[structure.type].housingCapacity, 0);
+  if (population < capacity) return false;
   return !hasLocalSpacedCampSite(state, factionId);
 }
 

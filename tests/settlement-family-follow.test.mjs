@@ -108,7 +108,7 @@ test("family admission headroom is bounded by physical food support", () => {
     storage: { wood: 0, stone: 0, food: 1 },
   }];
   faction.resources = { wood: 0, stone: 0, food: 1 };
-  state.agents = Array.from({ length: 4 }, (_, index) => ({
+  state.agents = Array.from({ length: 10 }, (_, index) => ({
     ...structuredClone(residentTemplate),
     id: `resident-${index}`,
     factionId: faction.id,
@@ -224,7 +224,7 @@ test("family admission uses camp resident headroom and follower registration res
     storage: { wood: 0, stone: 0, food: 0 },
   }];
   faction.resources = { wood: 0, stone: 0, food: 2 };
-  destination.agents = Array.from({ length: 5 }, (_, index) => ({
+  destination.agents = Array.from({ length: 11 }, (_, index) => ({
     ...structuredClone(residentTemplate),
     id: `resident-${index}`,
     factionId: faction.id,

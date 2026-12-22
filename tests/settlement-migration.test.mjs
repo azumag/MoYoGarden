@@ -8,7 +8,34 @@ import {
   shouldScoutSettlementMigration,
 } from "../dist-ts/src/settlement-migration.js";
 import { createInitialWorld } from "../dist-ts/src/world.js";
+import { BUILD_RECIPES } from "../dist-ts/src/protocol.js";
 import { simulate } from "../dist-ts/src/simulation.js";
+
+
+function fillPopulationToCapacity(state, factionId) {
+  const capacity = state.structures
+    .filter((structure) => structure.factionId === factionId && structure.status === "active")
+    .reduce((sum, structure) => sum + BUILD_RECIPES[structure.type].housingCapacity, 0);
+  const template = state.agents.find((agent) => agent.factionId === factionId);
+  let index = 0;
+  while (
+    state.agents.filter((agent) => agent.factionId === factionId && agent.hp > 0).length < capacity
+  ) {
+    index += 1;
+    const clone = {
+      ...structuredClone(template),
+      id: `capacity-fill-${index}`,
+      factionId,
+      hp: 100,
+    };
+    // Population fillers must stay passive: copying the builder's autonomy or
+    // build task would let clones start construction and disturb the pressure
+    // scenario under test.
+    clone.autonomy = false;
+    delete clone.task;
+    state.agents.push(clone);
+  }
+}
 
 function fixture() {
   const state = createInitialWorld({ seed: 260912, width: 40, height: 24 });
@@ -61,7 +88,7 @@ function fixture() {
     .map((tile, index) => ({
       id: `occupied-${index}`,
       factionId: builder.factionId,
-      type: "workshop",
+      type: "well",
       position: { x: tile.x, y: tile.y },
       status: "active",
       progress: 13,
@@ -70,6 +97,9 @@ function fixture() {
     }));
   state.structures = [camp, ...blockers];
   state.tick = 24;
+  // Migration pressure is a total-housing-capacity gate (#24 direction B):
+  // wells contribute zero housing, so one camp means the pressure line is 12.
+  fillPopulationToCapacity(state, builder.factionId);
   return { state, builder, faction, blockers };
 }
 
@@ -403,9 +433,12 @@ test("full housing with no spaced local camp site stays available for settlement
   assert.ok(blockers.length >= 3);
   blockers[0].type = "storehouse";
   blockers[1].type = "market";
-  // The remaining workshop blockers occupy every valid radius-2..5 expansion
-  // hex, while radius-1 cells deliberately remain open. The old fallback would
-  // pack a second camp into that inner ring and erase migration pressure.
+  // The remaining well blockers occupy every valid radius-2..5 expansion hex,
+  // while radius-1 cells deliberately remain open. The old fallback would pack
+  // a second camp into that inner ring and erase migration pressure. Non-camp
+  // housing raises the pressure line, so the settlement is filled to the
+  // enlarged capacity before pressure is expected.
+  fillPopulationToCapacity(state, builder.factionId);
   assert.equal(settlementMigrationPressure(state, builder.factionId), true);
   const campCountBefore = state.structures.filter((structure) =>
     structure.factionId === builder.factionId && structure.type === "camp"
