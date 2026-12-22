@@ -66,7 +66,7 @@ function accessFixture(blockerCount) {
 
 test("construction cannot seal the last usable access hex of an adjacent building", () => {
   const { state, builder, faction, target } = accessFixture(5);
-  const before = { ...faction.resources };
+  const before = { parts: 0, ...faction.resources };
 
   const next = simulate(state).state;
   const moved = next.agents.find((agent) => agent.id === builder.id);

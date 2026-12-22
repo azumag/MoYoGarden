@@ -151,8 +151,8 @@ test("pioneer carried kit funds frontier camp even beside existing non-camp stor
   sourceFaction.resources = { ...BUILD_RECIPES.camp.cost };
   builder.inventory = { wood: 0, stone: 0, food: 0 };
   assert.equal(prepareSettlementMigrationKit(source, builder.id), true);
-  assert.deepEqual(source.structures[0].storage, { wood: 0, stone: 0, food: 0, water: 0 });
-  assert.deepEqual(sourceFaction.resources, { wood: 0, stone: 0, food: 0, water: 0 });
+  assert.deepEqual(source.structures[0].storage, { wood: 0, stone: 0, food: 0, water: 0, parts: 0 });
+  assert.deepEqual(sourceFaction.resources, { wood: 0, stone: 0, food: 0, water: 0, parts: 0 });
   assert.deepEqual(builder.inventory, BUILD_RECIPES.camp.cost);
 
   target.agents = [];
@@ -207,7 +207,7 @@ test("pioneer carried kit funds frontier camp even beside existing non-camp stor
   assert.ok(frontierCamp, "carried kit should become one active frontier camp");
   assert.ok(destinationStorehouse);
   assert.ok(destinationFaction);
-  assert.deepEqual(arrived.inventory, { wood: 0, stone: 0, food: 0, water: 0 });
+  assert.deepEqual(arrived.inventory, { wood: 0, stone: 0, food: 0, water: 0, parts: 0 });
   assert.equal(destinationFaction.resources.wood, targetWoodBefore);
   assert.equal(destinationFaction.resources.stone, targetStoneBefore);
   assert.equal(destinationStorehouse.storage.wood, storedWoodBefore);

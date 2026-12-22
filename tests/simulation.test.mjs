@@ -209,9 +209,9 @@ test("trade is atomic", () => {
   buyer.position={...seller.position}; seller.inventory={wood:5,stone:0,food:0}; buyer.inventory={wood:0,stone:3,food:0};
   const result=simulate(state,[{id:"trade-test",agentId:seller.id,submittedAtTick:state.tick,type:"trade",targetAgentId:buyer.id,offer:{wood:2,stone:0,food:0},request:{wood:0,stone:1,food:0}}]);
   assert.equal(result.receipts[0]?.accepted,true);
-  assert.deepEqual(result.state.agents.find((entry)=>entry.id===seller.id)?.inventory,{wood:3,stone:1,food:0,water:0});
-  assert.deepEqual(result.state.agents.find((entry)=>entry.id===buyer.id)?.inventory,{wood:2,stone:2,food:0,water:0});
-  assert.deepEqual(emptyInventory(),{wood:0,stone:0,food:0,water:0});
+  assert.deepEqual(result.state.agents.find((entry)=>entry.id===seller.id)?.inventory,{wood:3,stone:1,food:0,water:0,parts:0});
+  assert.deepEqual(result.state.agents.find((entry)=>entry.id===buyer.id)?.inventory,{wood:2,stone:2,food:0,water:0,parts:0});
+  assert.deepEqual(emptyInventory(),{wood:0,stone:0,food:0,water:0,parts:0});
 });
 
 test("low-energy autonomous agents eat carried food before resuming work", () => {
