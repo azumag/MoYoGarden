@@ -77,10 +77,13 @@ function crowdedRouteFixture(population) {
 // Hash and rngState updated again for the well deposit exclusion (Devin
 // Review #105): materials no longer enter well storage, so deposit routing
 // and inventory states diverge. Intentional behavior change.
+// Hash updated for the parts resource kind (#112-C): inventories carry a
+// parts key; rngState progression verified unchanged. No behavioral divergence
+// — seeded runs convert nothing within 90 ticks.
 test("spatial routing preserves full seeded simulation state and PRNG progression", () => {
   for (const [seed, expectedHash, expectedRng] of [
-    [123456, "8b5c3cb02266f8b625cc9b8178617c7917c7062c9e557bd9f96d911dd780e3e1", 3539253104],
-    [271828, "d74e7273f2cc8b0743a8195fa0bf0f6d8e868a57ebfa5b2b1f52abc203239bb6", 1174075549],
+    [123456, "049a8f78ceb741ea26eb9b9a89d56479691cad1d9b051293ed39ea3988ccb627", 3539253104],
+    [271828, "ce07242a185d6b174d3e3ae67d9f907b88acae202bf48b5fe2f43af91f2da839", 1174075549],
   ]) {
     let state = createInitialWorld({ seed, width: 40, height: 24 });
     for (let tick = 0; tick < 90; tick += 1) state = simulate(state).state;
@@ -144,7 +147,8 @@ test("800-BOT route matches legacy output with one population scan", (context) =
   // Hash updated for #25 Phase 5 (surface reconnect): runoff/pending overflow + routing; rngState unchanged.
   // Hash updated for #91: Faction.birthSequence is persisted state; rngState unchanged.
   // Hash updated for the water resource kind (#25 backlog): inventories carry a water key; rngState unchanged.
-  assert.equal(fingerprint(next), "f69815f3992cee2d516085032251f3179f1f1b783afb7304e87f51bb91a5a20f");
+  // Hash updated for the parts resource kind (#112-C): inventories carry a parts key; rngState unchanged.
+  assert.equal(fingerprint(next), "e5bd37d0ebd92e24754ead9d8df1acea4ed31b17c7bf1a4b6020a2740e97405f");
   assert.equal(next.rngState, 3536807351);
   // The existing hex migration reads each position twice before movement;
   // routing should add only one population pass and a few mover-only reads.

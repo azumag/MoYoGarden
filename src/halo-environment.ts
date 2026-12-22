@@ -687,9 +687,9 @@ function resourceRegrowthChanceWithHaloLookup(
   waterGhosts?: readonly HexHaloTile[],
   environment?: HaloEnvironmentFrame,
 ): number {
-  // Water is not an organic deposit kind: moisture-driven regrowth applies only
-  // to wood/food, and stone/water fall back to the base chance.
-  if (tile.resource === undefined || tile.resource.kind === "stone" || tile.resource.kind === "water") return 0.18;
+  // Water/parts are not organic deposit kinds: moisture-driven regrowth applies only
+  // to wood/food, and stone/water/parts fall back to the base chance.
+  if (tile.resource === undefined || tile.resource.kind === "stone" || tile.resource.kind === "water" || tile.resource.kind === "parts") return 0.18;
   const moisture = surfaceMoistureWithHaloLookup(
     state,
     tile,

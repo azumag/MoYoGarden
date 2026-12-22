@@ -421,8 +421,8 @@ function emptySettlementNeighborSupport(): SettlementNeighborSupport {
     pathogenReservoirSamples: 0,
     groundwaterProximityTotal: 0,
     groundwaterProximitySamples: 0,
-    resources: { wood: 0, stone: 0, food: 0, water: 0 },
-    resourceCapacity: { wood: 0, stone: 0, food: 0, water: 0 },
+    resources: { wood: 0, stone: 0, food: 0, water: 0, parts: 0 },
+    resourceCapacity: { wood: 0, stone: 0, food: 0, water: 0, parts: 0 },
   };
 }
 

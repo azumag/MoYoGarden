@@ -1,6 +1,6 @@
 import { hexGridDistance } from "./hex-grid.js";
 
-export const RESOURCE_KINDS = ["wood", "stone", "food", "water"] as const;
+export const RESOURCE_KINDS = ["wood", "stone", "food", "water", "parts"] as const;
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 
 export const TERRAIN_KINDS = ["plain", "forest", "hill", "water"] as const;
@@ -410,7 +410,7 @@ export const BUILD_RECIPES: Record<
   }
 > = {
   camp: {
-    cost: { wood: 8, stone: 4, food: 0, water: 0 },
+    cost: { wood: 8, stone: 4, food: 0, water: 0 , parts: 0 },
     work: 6,
     workCapacity: 2,
     storageCapacity: 120,
@@ -418,7 +418,7 @@ export const BUILD_RECIPES: Record<
     serviceCapacity: 6,
   },
   storehouse: {
-    cost: { wood: 14, stone: 8, food: 0, water: 0 },
+    cost: { wood: 14, stone: 8, food: 0, water: 0 , parts: 0 },
     work: 9,
     workCapacity: 3,
     storageCapacity: 500,
@@ -426,7 +426,7 @@ export const BUILD_RECIPES: Record<
     serviceCapacity: 4,
   },
   market: {
-    cost: { wood: 12, stone: 10, food: 4, water: 0 },
+    cost: { wood: 12, stone: 10, food: 4, water: 0 , parts: 0 },
     work: 11,
     workCapacity: 3,
     storageCapacity: 250,
@@ -434,7 +434,7 @@ export const BUILD_RECIPES: Record<
     serviceCapacity: 5,
   },
   workshop: {
-    cost: { wood: 10, stone: 14, food: 2, water: 0 },
+    cost: { wood: 10, stone: 14, food: 2, water: 0 , parts: 0 },
     work: 13,
     workCapacity: 4,
     storageCapacity: 200,
@@ -442,7 +442,7 @@ export const BUILD_RECIPES: Record<
     serviceCapacity: 3,
   },
   well: {
-    cost: { wood: 6, stone: 10, food: 0, water: 0 },
+    cost: { wood: 6, stone: 10, food: 0, water: 0 , parts: 0 },
     work: 8,
     workCapacity: 2,
     storageCapacity: 300,
