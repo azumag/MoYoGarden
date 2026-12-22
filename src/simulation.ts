@@ -115,6 +115,17 @@ const GATHER_BASE_AMOUNT = 2;
 const MARKET_SERVICE_RADIUS = 6;
 const MARKET_TRADE_RESOURCE_BONUS = 1;
 
+// #112-C: workshop processing. An active workshop refines its own stocked raw
+// materials into parts (建材) automatically: each batch consumes 2 wood + 2 stone
+// from the workshop storage and yields 4 parts. Conversion is lossless because a
+// part substitutes 1:1 for either wood or stone in construction payment — the
+// workshop trades stockpile flexibility for throughput, never creating mass. The
+// service capacity bounds simultaneous processing: at most serviceCapacity
+// batches convert per workshop per tick.
+const WORKSHOP_PROCESS_WOOD_PER_BATCH = 2;
+const WORKSHOP_PROCESS_STONE_PER_BATCH = 2;
+const WORKSHOP_PROCESS_PARTS_PER_BATCH = 4;
+
 const GATHER_CROWDING_THRESHOLD = 3;
 const GATHER_CROWDED_AMOUNT = 1;
 const DEPOSIT_CROWDED_THROUGHPUT = 3;
@@ -1469,6 +1480,34 @@ function consumeInventory(inventory: Inventory, cost: Inventory): void {
   for (const kind of RESOURCE_KINDS) inventory[kind] = (inventory[kind] ?? 0) - cost[kind];
 }
 
+// Parts (建材) substitute 1:1 for wood or stone when paying construction costs.
+// Coverage applies only to deficits — raw stock is always spent first, so parts
+// are never burned while sufficient raw material remains. Food/water are never
+// substitutable. Returns the adjusted raw cost plus the parts cost, or undefined
+// when even parts coverage cannot afford the recipe.
+function constructionCostWithParts(
+  cost: Inventory,
+  available: Inventory,
+): { adjustedCost: Inventory; partsCost: Inventory } | undefined {
+  const adjustedCost = emptyInventory();
+  const partsCost = emptyInventory();
+  let partsBudget = available.parts ?? 0;
+  for (const kind of RESOURCE_KINDS) {
+    adjustedCost[kind] = cost[kind] ?? 0;
+    if (kind !== "wood" && kind !== "stone") continue;
+    const deficit = Math.max(0, (cost[kind] ?? 0) - (available[kind] ?? 0));
+    const coverage = Math.min(deficit, partsBudget);
+    if (coverage > 0) {
+      adjustedCost[kind] = (cost[kind] ?? 0) - coverage;
+      partsCost.parts += coverage;
+      partsBudget -= coverage;
+    }
+  }
+  if (!hasInventory(available, adjustedCost)) return undefined;
+  if ((available.parts ?? 0) < partsCost.parts) return undefined;
+  return { adjustedCost, partsCost };
+}
+
 function factionCanAfford(state: WorldState, factionId: string, cost: Inventory): boolean {
   const faction = getFaction(state, factionId);
   return faction !== undefined && hasInventory(faction.resources, cost);
@@ -2458,10 +2497,14 @@ function startConstruction(
     && agent.settlementMigrationOriginRegionId !== undefined
     && agent.settlementMigrationOriginRegionId !== state.regionId
     && hasInventory(agent.inventory, recipe.cost);
+  const faction = getFaction(state, agent.factionId);
+  const coverage = !carriedPioneerCampKit && activeStructures.length > 0 && faction !== undefined
+    ? constructionCostWithParts(recipe.cost, faction.resources)
+    : undefined;
   const paid = carriedPioneerCampKit || (
     activeStructures.length === 0
       ? hasInventory(agent.inventory, recipe.cost)
-      : factionCanAfford(state, agent.factionId, recipe.cost)
+      : coverage !== undefined
   );
   if (!paid) {
     agent.status = `missing materials for ${task.structureType}`;
@@ -2470,8 +2513,11 @@ function startConstruction(
   }
   if (carriedPioneerCampKit || activeStructures.length === 0) {
     consumeInventory(agent.inventory, recipe.cost);
-  } else {
-    consumeFactionResources(state, agent.factionId, recipe.cost);
+  } else if (coverage !== undefined) {
+    consumeFactionResources(state, agent.factionId, coverage.adjustedCost);
+    if (coverage.partsCost.parts > 0) {
+      consumeFactionResources(state, agent.factionId, coverage.partsCost);
+    }
   }
 
   const structure: Structure = {
@@ -2748,6 +2794,22 @@ function ensureInventoryResourceKinds(state: WorldState): void {
 // and integer conversion only moves water from the accumulator into the
 // integer inventory — it never creates or destroys water. Draw stops when the
 // storage is full; no water is discarded into the void.
+function processWorkshopMaterials(state: WorldState): void {
+  const workshops = state.structures
+    .filter((structure) => structure.type === "workshop" && structure.status === "active")
+    .sort((a, b) => a.id.localeCompare(b.id));
+  for (const workshop of workshops) {
+    const batches = BUILD_RECIPES.workshop.serviceCapacity;
+    for (let batch = 0; batch < batches; batch += 1) {
+      if ((workshop.storage.wood ?? 0) < WORKSHOP_PROCESS_WOOD_PER_BATCH
+        || (workshop.storage.stone ?? 0) < WORKSHOP_PROCESS_STONE_PER_BATCH) break;
+      workshop.storage.wood -= WORKSHOP_PROCESS_WOOD_PER_BATCH;
+      workshop.storage.stone -= WORKSHOP_PROCESS_STONE_PER_BATCH;
+      workshop.storage.parts = (workshop.storage.parts ?? 0) + WORKSHOP_PROCESS_PARTS_PER_BATCH;
+    }
+  }
+}
+
 function produceWellWater(state: WorldState): void {
   const wells = state.structures
     .filter((structure) => structure.type === "well" && structure.status === "active")
@@ -2845,6 +2907,7 @@ export function simulate(
   }
 
   produceWellWater(state);
+  processWorkshopMaterials(state);
 
   if (state.tick % TERRAIN_EVOLUTION_INTERVAL === 0) {
     if (state.tick % UPLIFT_INTERVAL === 0) {
