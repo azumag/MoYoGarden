@@ -95,7 +95,7 @@ test("autonomous gatherer avoids an equally near resource already targeted by an
   assert.deepEqual(moved.position, { x: open.x, y: open.y });
 });
 
-test("resource distance remains authoritative over crowding", () => {
+test("heavy resource crowding outweighs a one-hex distance advantage", () => {
   const state = plainResourceFixture();
   const worker = state.agents.find((agent) => agent.role === "woodcutter");
   assert.ok(worker);
@@ -128,6 +128,47 @@ test("resource distance remains authoritative over crowding", () => {
   const next = simulate(state).state;
   const moved = next.agents.find((agent) => agent.id === worker.id);
   assert.ok(moved);
+  // Three occupants add 3 * 0.5 = 1.5 hex-equivalents to the near hex, so the
+  // empty resource one hex farther (cost 2 vs 2.5) wins. Before #24's
+  // cost-based selection this asserted the opposite: distance alone ruled.
+  assert.deepEqual(moved.task?.target, { x: far.x, y: far.y });
+  // The far hex is two steps away, so after one tick the worker is en route on
+  // the intermediate hex rather than arrived.
+  assert.deepEqual(moved.position, { x: near.x, y: near.y });
+});
+
+test("a single occupant does not repel gatherers from the closest resource", () => {
+  const state = plainResourceFixture();
+  const worker = state.agents.find((agent) => agent.role === "woodcutter");
+  assert.ok(worker);
+
+  worker.position = { x: 7, y: 5 };
+  worker.energy = 100;
+  worker.inventory = { wood: 0, stone: 0, food: 0 };
+  worker.autonomy = true;
+  delete worker.task;
+
+  const near = state.tiles.find((tile) => tile.x === 8 && tile.y === 5);
+  const far = state.tiles.find((tile) => tile.x === 9 && tile.y === 5);
+  assert.ok(near);
+  assert.ok(far);
+  near.terrain = "forest";
+  near.resource = { kind: "wood", amount: 20, maxAmount: 20 };
+  far.terrain = "forest";
+  far.resource = { kind: "wood", amount: 20, maxAmount: 20 };
+
+  const sharer = state.agents.find((agent) => agent.id !== worker.id);
+  assert.ok(sharer);
+  sharer.position = { x: near.x, y: near.y };
+  sharer.autonomy = false;
+  delete sharer.task;
+  state.agents = [worker, sharer];
+
+  const next = simulate(state).state;
+  const moved = next.agents.find((agent) => agent.id === worker.id);
+  assert.ok(moved);
+  // One occupant adds only 0.5 hex-equivalents: cost 1.5 still beats the empty
+  // alternative at distance 2, so pairs may share the closest resource hex.
   assert.deepEqual(moved.task?.target, { x: near.x, y: near.y });
   assert.deepEqual(moved.position, { x: near.x, y: near.y });
 });

@@ -127,6 +127,16 @@ const WORKSHOP_PROCESS_STONE_PER_BATCH = 2;
 const WORKSHOP_PROCESS_PARTS_PER_BATCH = 4;
 
 const GATHER_CROWDING_THRESHOLD = 3;
+// Destination selection treats crowding as a real travel cost instead of a
+// tie-break-only signal (#24): each additional BOT physically at or heading to
+// a resource hex adds this many hex-equivalents to that hex's effective
+// distance. At 0.5 a pair may still share the closest hex (+0.5 loses to one
+// extra hex of walking), while three or more occupants (+1.5) yield to an
+// empty resource one hex farther — matching the acceptance criterion that a
+// single hex must not absorb unlimited converging BOTs. The composite stays
+// deterministic because every input is integer state and the final ordering
+// still falls back to congestion count and coordinates.
+const GATHER_DESTINATION_CROWDING_COST = 0.5;
 const GATHER_CROWDED_AMOUNT = 1;
 const DEPOSIT_CROWDED_THROUGHPUT = 3;
 // High density must cost something on the movement side too. Once several BOTs
@@ -1797,11 +1807,14 @@ function nearestResource(
   const congestion = resourceCongestionIndex(state, resource);
   const tile = candidates
     .sort((a, b) => {
-      const distance = manhattanDistance(a, origin) - manhattanDistance(b, origin);
-      if (distance !== 0) return distance;
+      const costA = manhattanDistance(a, origin) +
+        (congestion.get(positionKey(a)) ?? 0) * GATHER_DESTINATION_CROWDING_COST;
+      const costB = manhattanDistance(b, origin) +
+        (congestion.get(positionKey(b)) ?? 0) * GATHER_DESTINATION_CROWDING_COST;
+      if (costA !== costB) return costA - costB;
       const congestionDifference =
         (congestion.get(positionKey(a)) ?? 0) - (congestion.get(positionKey(b)) ?? 0);
-      return congestionDifference || a.y - b.y || a.x - b.x;
+      return congestionDifference || manhattanDistance(a, origin) - manhattanDistance(b, origin) || a.y - b.y || a.x - b.x;
     })[0];
   return tile === undefined ? undefined : { x: tile.x, y: tile.y };
 }
